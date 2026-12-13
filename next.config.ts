@@ -80,6 +80,13 @@ const nextConfig: NextConfig = {
   experimental: {
     turbopackPluginRuntimeStrategy: "workerThreads",
     cpus: 4,
+    // Disable Next's dev-only MCP endpoint. While it is on, `next dev`
+    // mirrors server and browser console output into
+    // `.next/dev/logs/next-development.log`; on Windows the Turbopack
+    // watcher picks up those writes as changes, so every page load
+    // logs → rebuilds → Fast Refresh reloads the page → logs again,
+    // an endless refresh loop. We don't use next-devtools-mcp.
+    mcpServer: false,
   },
   // Stop `next dev` from overwriting the repo's hand-written AGENTS.md.
   agentRules: false,
