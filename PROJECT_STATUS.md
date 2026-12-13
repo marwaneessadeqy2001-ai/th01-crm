@@ -111,6 +111,8 @@ Measured CPU on Cloudflare: webhook 3–6 ms; health 5–9 ms; login page 32–2
 - `/api/health` can report the database "unreachable" on a cold start (2 s probe timeout); a retry is fine.
 - Supabase Free pauses after 7 days without activity (the every-minute cron prevents this once hosted).
 - The Quick Tunnel URL is temporary. Production needs a stable URL (a named tunnel requires a domain on Cloudflare).
+- **Fixed (session 2):** endless page refresh in `next dev`. Next's dev MCP file log (`.next/dev/logs/next-development.log`) was seen by the Turbopack watcher as a change, so every page load caused a rebuild and full reload. Fix: `experimental.mcpServer: false` in `next.config.ts`.
+- **Fixed (session 2):** `next dev` deleted `AGENTS.md` (with `agentRules: false` it strips its marker block); markers removed. `deploy/` is now excluded from `tsconfig.json`, so `npm run typecheck` passes again.
 - Pre-existing upstream lint warnings in `contact-sidebar.tsx`.
 - Test data in the database (TEST flow, TEST automations, test tags, test contact) is intentionally kept. Remove it or deactivate it before real use.
 
