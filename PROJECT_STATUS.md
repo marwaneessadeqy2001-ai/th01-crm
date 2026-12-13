@@ -1,6 +1,6 @@
 # TH01 CRM — Project Status
 
-_Last updated: 2026-12-13 (end of session 1). Stable checkpoint: tag `v0.1-stable` (commit `f771d79`) on branch `th01/setup-fixes`._
+_Last updated: 2026-12-13 (session 2). Stable checkpoint: tag `v0.1-stable` (commit `f771d79`) on branch `th01/setup-fixes`; session 2 fixes are committed on the same branch._
 
 TH01 CRM is an internal WhatsApp CRM for TH01 Taalim, a fork of [WACRM](https://github.com/ArnasDon/wacrm) (MIT licence, kept).
 Goal: replace Garean (300 MAD/month) with 0 MAD setup and ≤ 50 MAD/month hosting.
@@ -63,6 +63,20 @@ Automations (visual builder):
 - **Toasts** moved to top-center so they no longer cover Save / Active controls.
 - i18n strings added for en / ko / pt / es.
 
+### Session 2 — re-test with the permanent token (2026-12-13, production build `npm start`)
+A long-lived Meta **System User token** is saved in Settings → WhatsApp (never in the repo). All tests ran from a production build through a Quick Tunnel, with the local cron loop every 20 s.
+
+| Test | Result |
+|---|---|
+| Token accepted by Meta (config check) | PASS |
+| Webhook re-verified with the new tunnel URL; wrong verify token → 403; unsigned POST → 401 | PASS |
+| `EPS` → Darija welcome + product/price buttons delivered | PASS |
+| Preview → PDF delivered, `PREVIEW_SENT` set, follow-up delivered 1 min later (+17 s cron lag) | PASS |
+| Buy → payment text delivered, `PURCHASE_INTENT` set, reminder delivered 1 min later (+15 s cron lag) | PASS |
+| `PAYMENT_CONFIRMED` added 16 s after buy → reminder condition took the "confirmed" branch, no message | PASS |
+
+Reply latency was 5–8 s; two early replies took ~13 s while the PC's network was slow (Supabase `ECONNRESET` in the logs at the same time).
+
 ---
 
 ## 2. Architecture and configuration
@@ -75,7 +89,8 @@ Automations (visual builder):
 
 ### Run locally
 ```bash
-npm run dev                                   # http://localhost:3000
+npm run dev                                   # http://localhost:3000 (hot reload, ~1–2 GB RAM)
+# or, lighter: npm run build && npm start     # production build; rebuild after every code change
 cloudflared tunnel --url http://localhost:3000 # temporary public URL → set Meta callback to <url>/api/whatsapp/webhook
 # plus a loop calling both cron endpoints with x-cron-secret every 20–60 s
 ```
@@ -100,9 +115,8 @@ Measured CPU on Cloudflare: webhook 3–6 ms; health 5–9 ms; login page 32–2
 ---
 
 ## 4. Blockers
-1. **Meta access token.** The current token is a temporary user token that expires on 2026-12-13 at 06:00 UTC. No messages can be sent until a **long-lived System User token** is created (Business Settings → System users → generate a token with `whatsapp_business_messaging` and `whatsapp_business_management`) and saved in Settings → WhatsApp.
-2. **Meta `#131005 Access denied` from Cloudflare.** The cloud cron reached Meta, but the send was refused. The same token worked from the PC, and a missing User-Agent was ruled out. Not resolved: retest with the System User token, then check app permissions and whether Meta blocks Cloudflare egress.
-3. **Hosting decision pending** (Cloudflare Paid vs VPS vs always-on PC + named tunnel). Nothing purchased.
+1. **Meta `#131005 Access denied` from Cloudflare.** The cloud cron reached Meta, but the send was refused. The same token worked from the PC, and a missing User-Agent was ruled out. Not resolved: retest with the new System User token (now available), then check app permissions and whether Meta blocks Cloudflare egress.
+2. **Hosting decision pending** (Cloudflare Paid vs VPS vs always-on PC + named tunnel). Nothing purchased.
 
 ## 5. Known bugs and limitations
 - The "Not registered" banner was a false alarm for test numbers saved without a PIN (upstream issue #242). Registration later showed as Registered.
@@ -113,11 +127,13 @@ Measured CPU on Cloudflare: webhook 3–6 ms; health 5–9 ms; login page 32–2
 - The Quick Tunnel URL is temporary. Production needs a stable URL (a named tunnel requires a domain on Cloudflare).
 - **Fixed (session 2):** endless page refresh in `next dev`. Next's dev MCP file log (`.next/dev/logs/next-development.log`) was seen by the Turbopack watcher as a change, so every page load caused a rebuild and full reload. Fix: `experimental.mcpServer: false` in `next.config.ts`.
 - **Fixed (session 2):** `next dev` deleted `AGENTS.md` (with `agentRules: false` it strips its marker block); markers removed. `deploy/` is now excluded from `tsconfig.json`, so `npm run typecheck` passes again.
+- `npm start` warns that it does not support `output: "standalone"`; locally it serves pages and static files correctly. For a VPS use `node .next/standalone/server.js` (copy `public/` and `.next/static/` next to it).
+- On this PC (~12 GB RAM, often <2 GB free) the dev server was killed for low memory; prefer the production build for long WhatsApp tests.
 - Pre-existing upstream lint warnings in `contact-sidebar.tsx`.
 - Test data in the database (TEST flow, TEST automations, test tags, test contact) is intentionally kept. Remove it or deactivate it before real use.
 
 ## 6. Next steps (in order)
-1. Create a long-lived Meta System User token; save it in Settings → WhatsApp; re-verify sending from local.
+1. ~~Long-lived Meta System User token~~ — done in session 2; all WhatsApp tests pass.
 2. Compare hosting: Cloudflare Workers Paid ($5) vs a VPS (OpenNext not needed; `next start` + system cron + named tunnel or reverse proxy) vs an always-on PC. Include the #131005 retest from Cloudflare. **Owner approval before any purchase.**
 3. Simplify and customize TH01 CRM (branding, Darija-first UI text, remove unused modules) without breaking WACRM features. Re-run `npm run typecheck` and `npm test` after each change.
 4. Design a hybrid AI sales agent (Darija, Arabizi, French): rules and flows first, with AI fallback and human handoff. Not enabled until approved.
