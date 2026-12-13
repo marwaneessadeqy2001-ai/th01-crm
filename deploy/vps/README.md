@@ -13,7 +13,7 @@ Production layout used since session 3. Identifiers (IP, domain, IDs) are intent
 | `th01-status` | `sudo th01-status` quick summary |
 | `Caddyfile` + `crm-domain.caddy` | HTTPS (Let's Encrypt), security headers, `/signup` → `/login`, cron paths 404 publicly |
 
-Security: ufw (22 limited, 80, 443), fail2ban (sshd), unattended security upgrades, `PermitRootLogin no`, 2 GB swap.
+Security: ufw (22 limited, 80, 443), fail2ban (sshd), unattended security upgrades, SSH key-only (`sshd-10-th01-hardening.conf`), `PermitRootLogin no`, 2 GB swap.
 Public signup is also disabled in Supabase Auth (the real control; Caddy's redirect is cosmetic).
 
 ## Redeploy a new version

@@ -84,7 +84,8 @@ The CRM now runs 24/7 on a VPS, **independently of the PC**. Server details (IP,
 |---|---|
 | Hardware (measured) | 2 vCPU (KVM, Haswell), 3.7 GiB RAM + 2 GB swap, 40 GB disk (17 % used) |
 | OS updated + rebooted; ufw (SSH rate-limited, 80, 443); fail2ban; unattended security upgrades; root login off | PASS |
-| SSH key login (via ssh-agent) | PASS. **Password login kept enabled on purpose** until the owner confirms OVH KVM/rescue access |
+| SSH key login (via ssh-agent) | PASS |
+| SSH password login **disabled** (after owner verified OVH KVM console access): server offers only `publickey`; a password attempt is refused; key login + sudo still work | PASS |
 | Node 24.22.0 (checksum verified), standalone build on the server (106 s), systemd service `Restart=always` | PASS — app uses ~95–110 MB RAM |
 | Secrets transferred over SSH into a root:app 640 file; temporary copies shredded; nothing printed or committed | PASS |
 | HTTPS on the CRM subdomain (Let's Encrypt via Caddy), HTTP → HTTPS | PASS. One new DNS **A record (DNS only)** added with owner approval; no existing record changed |
@@ -157,6 +158,8 @@ Measured CPU on Cloudflare: webhook 3–6 ms; health 5–9 ms; login page 32–2
 - Monitoring alerts are written to the server's log/journal only (no email/SMS push). A free external uptime check could be added later with owner approval.
 - The test WABA is also subscribed to another Meta app ("n8n"); left untouched.
 - Invitations: with signup disabled, the owner creates new team members (Supabase → Authentication → Users → Add user) or re-enables signup briefly.
+- SSH is key-only. Recovery path if the key is lost: OVH KVM console (verified by the owner). The firewall rate-limits SSH to 6 new connections per 30 s per IP; rapid repeated connections time out for ~30 s (not a ban; fail2ban bans after 5 failed logins for 1 h).
+- `sshd` on Ubuntu 26.04 is socket-activated but keeps running: after changing its config, run `sudo sshd -t && sudo systemctl reload ssh`.
 - Ubuntu's Caddy package is 2.6.x (security-patched by Ubuntu); the "no OCSP stapling" log line is harmless (Let's Encrypt ended OCSP).
 - **Fixed (session 2):** endless page refresh in `next dev`. Next's dev MCP file log (`.next/dev/logs/next-development.log`) was seen by the Turbopack watcher as a change, so every page load caused a rebuild and full reload. Fix: `experimental.mcpServer: false` in `next.config.ts`.
 - **Fixed (session 2):** `next dev` deleted `AGENTS.md` (with `agentRules: false` it strips its marker block); markers removed. `deploy/` is now excluded from `tsconfig.json`, so `npm run typecheck` passes again.
@@ -167,6 +170,6 @@ Measured CPU on Cloudflare: webhook 3–6 ms; health 5–9 ms; login page 32–2
 
 ## 6. Next steps (in order)
 1. ~~Long-lived Meta System User token~~ — done in session 2; all WhatsApp tests pass.
-2. ~~Hosting~~ — done in session 3 (VPS). Remaining ops items: confirm OVH KVM/rescue access, then disable SSH password login; copy backups off-site periodically; remove or deactivate test data before real use.
+2. ~~Hosting~~ — done in session 3 (VPS). Remaining ops items: ~~confirm KVM access, then disable SSH password login~~ (done); copy backups off-site periodically; remove or deactivate test data before real use.
 3. Simplify and customize TH01 CRM (branding, Darija-first UI text, remove unused modules) without breaking WACRM features. Re-run `npm run typecheck` and `npm test` after each change.
 4. Design a hybrid AI sales agent (Darija, Arabizi, French): rules and flows first, with AI fallback and human handoff. Not enabled until approved.
