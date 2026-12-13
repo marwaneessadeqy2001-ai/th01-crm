@@ -107,7 +107,8 @@ Deployment files are kept in `deploy/cloudflare/` (wrangler config, OpenNext con
 | Bundle size | 17.4 MiB raw / 4.0 MiB gzip (limit 64 MiB on all plans) — PASS |
 | Health, login page, webhook signature check, cron auth | PASS on real Cloudflare |
 | Cloud Cron Trigger (every minute) resumes delayed automation jobs | PASS |
-| WhatsApp send from Cloudflare | **FAIL — Meta `(#131005) Access denied`** |
+| WhatsApp send from Cloudflare (session 1, temporary user token) | FAIL — Meta `(#131005) Access denied` |
+| WhatsApp send from Cloudflare (session 2, permanent System User token, minimal diagnostic Worker, egress CDG) | **PASS** — read 200, send 200; worker deleted afterwards |
 
 Measured CPU on Cloudflare: webhook 3–6 ms; health 5–9 ms; login page 32–276 ms; cron run 27–221 ms.
 **Workers Free caps CPU at 10 ms/request.** Pages and cron consistently exceed it, so Free is not reliable; **Workers Paid ($5 ≈ 50 MAD/month)** fits TH01's estimated usage (~11 M CPU-ms and ~180 k requests/month vs 30 M and 10 M included).
@@ -115,7 +116,7 @@ Measured CPU on Cloudflare: webhook 3–6 ms; health 5–9 ms; login page 32–2
 ---
 
 ## 4. Blockers
-1. **Meta `#131005 Access denied` from Cloudflare.** The cloud cron reached Meta, but the send was refused. The same token worked from the PC, and a missing User-Agent was ruled out. Not resolved: retest with the new System User token (now available), then check app permissions and whether Meta blocks Cloudflare egress.
+1. ~~Meta `#131005 Access denied` from Cloudflare~~ — **resolved in session 2**: with the permanent System User token, both a phone-number read and a message send from a Cloudflare Worker returned 200. Cloudflare egress is not blocked; the failure was tied to the temporary user token. (Tested with a minimal Worker calling Graph API v21.0, not the full OpenNext app.)
 2. **Hosting decision pending** (Cloudflare Paid vs VPS vs always-on PC + named tunnel). Nothing purchased.
 
 ## 5. Known bugs and limitations
