@@ -207,7 +207,7 @@ export function MediaLightbox({
         </div>
 
         {item.caption && (
-          <p className="max-h-24 overflow-y-auto whitespace-pre-wrap break-words text-sm">
+          <p dir="auto" className="max-h-24 overflow-y-auto whitespace-pre-wrap break-words text-sm">
             {item.caption}
           </p>
         )}

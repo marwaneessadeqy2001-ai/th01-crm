@@ -2476,7 +2476,12 @@
     "loading": "Cargando..."
   },
   "UiPrimitives": {
-    "close": "Cerrar"
+    "close": "Cerrar",
+    "tagPicker": {
+      "search": "Buscar etiquetas…",
+      "empty": "Ninguna etiqueta coincide.",
+      "unknown": "Etiqueta desconocida"
+    }
   },
   "GatedButton": {
     "readOnly": "Solo lectura: tu rol no puede {action}",

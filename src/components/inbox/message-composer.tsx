@@ -749,6 +749,7 @@ export function MessageComposer({
           </div>
 
           <textarea
+            dir="auto"
             ref={textareaRef}
             value={text}
             onChange={handleChange}

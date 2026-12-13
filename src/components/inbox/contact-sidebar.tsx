@@ -364,6 +364,7 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
             <div className="mt-2">
               <div className="flex gap-2">
                 <textarea
+                  dir="auto"
                   value={newNote}
                   onChange={(e) => setNewNote(e.target.value)}
                   placeholder={tSidebar("addNotePlaceholder")}
@@ -386,7 +387,7 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
                     key={note.id}
                     className="rounded-lg bg-muted px-3 py-2"
                   >
-                    <p className="whitespace-pre-wrap text-xs text-muted-foreground">
+                    <p dir="auto" className="whitespace-pre-wrap text-xs text-muted-foreground">
                       {note.note_text}
                     </p>
                     <p className="mt-1 text-[10px] text-muted-foreground">

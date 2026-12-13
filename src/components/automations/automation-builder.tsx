@@ -39,6 +39,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
+import { TagCombobox } from "@/components/tags/tag-combobox"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -359,32 +360,15 @@ function TagSelect({
       />
     )
   }
-  const selected = tags.find((t) => t.id === value)
+  // Searchable picker; it keeps a saved tag that's since been deleted
+  // (shown as unknown) so editing an existing automation doesn't drop it.
   return (
-    <div className="flex items-center gap-2">
-      <span
-        className="h-3 w-3 shrink-0 rounded-full border border-border"
-        style={{ backgroundColor: selected?.color ?? "transparent" }}
-        aria-hidden
-      />
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className={SELECT_CLASS}
-      >
-        <option value="">{t("tags.select")}</option>
-        {tags.map((tg) => (
-          <option key={tg.id} value={tg.id}>
-            {tg.name}
-          </option>
-        ))}
-        {/* Preserve a saved tag that's since been deleted so editing an
-            existing automation doesn't silently drop it. */}
-        {value && !selected && (
-          <option value={value}>{t("tags.unknown", { id: value })}</option>
-        )}
-      </select>
-    </div>
+    <TagCombobox
+      tags={tags}
+      value={value}
+      onChange={onChange}
+      placeholder={t("tags.select")}
+    />
   )
 }
 
@@ -1339,7 +1323,16 @@ function ConditionEditor({
           <option value="time_of_day">{t("config.subjects.time_of_day")}</option>
         </select>
       </FieldBlock>
-      {subject !== "message_content" && (
+      {subject === "tag_presence" && (
+        <FieldBlock label={t("config.operandLabel")}>
+          <TagSelect
+            value={(cfg.operand as string) ?? ""}
+            onChange={(v) => set({ operand: v })}
+            t={t}
+          />
+        </FieldBlock>
+      )}
+      {subject !== "message_content" && subject !== "tag_presence" && (
         <FieldBlock label={t("config.operandLabel")}>
           <Input
             placeholder={

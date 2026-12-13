@@ -97,7 +97,7 @@ function TemplateHeader({
 }) {
   if (header.type === "text") {
     return (
-      <p className="mt-1 break-words text-sm font-semibold">{header.text}</p>
+      <p dir="auto" className="mt-1 break-words text-sm font-semibold">{header.text}</p>
     );
   }
   if (!header.url) {
@@ -183,7 +183,7 @@ function MessageContent({
   switch (message.content_type) {
     case "text":
       return (
-        <p className="whitespace-pre-wrap break-words text-sm">
+        <p dir="auto" className="whitespace-pre-wrap break-words text-sm">
           <LinkifyText text={message.content_text ?? ""} isAgent={isAgent} />
         </p>
       );
@@ -197,7 +197,7 @@ function MessageContent({
             <MediaUnavailable label={t("photo")} t={t} />
           )}
           {message.content_text && (
-            <p className="mt-1 whitespace-pre-wrap break-words text-sm">
+            <p dir="auto" className="mt-1 whitespace-pre-wrap break-words text-sm">
               <LinkifyText text={message.content_text} isAgent={isAgent} />
             </p>
           )}
@@ -213,7 +213,7 @@ function MessageContent({
             <MediaUnavailable label={t("video")} t={t} />
           )}
           {message.content_text && (
-            <p className="mt-1 whitespace-pre-wrap break-words text-sm">
+            <p dir="auto" className="mt-1 whitespace-pre-wrap break-words text-sm">
               <LinkifyText text={message.content_text} isAgent={isAgent} />
             </p>
           )}
@@ -263,7 +263,7 @@ function MessageContent({
             <TemplateHeader header={view.header} message={message} t={t} />
           )}
           {message.content_text ? (
-            <p className="mt-1 whitespace-pre-wrap break-words text-sm">
+            <p dir="auto" className="mt-1 whitespace-pre-wrap break-words text-sm">
               <LinkifyText text={message.content_text} isAgent={isAgent} />
             </p>
           ) : (
@@ -341,7 +341,7 @@ function MessageContent({
               <CornerDownLeft className="h-3 w-3" />
               {t("buttonReply")}
             </span>
-            <p className="whitespace-pre-wrap break-words text-sm">
+            <p dir="auto" className="whitespace-pre-wrap break-words text-sm">
               <LinkifyText
                 text={message.content_text || t("interactiveReply")}
                 isAgent={isAgent}
@@ -351,7 +351,7 @@ function MessageContent({
         );
       }
       return (
-        <p className="whitespace-pre-wrap break-words text-sm">
+        <p dir="auto" className="whitespace-pre-wrap break-words text-sm">
           <LinkifyText
             text={message.content_text || t("interactiveReply")}
             isAgent={isAgent}
@@ -362,7 +362,7 @@ function MessageContent({
 
     default:
       return (
-        <p className="whitespace-pre-wrap break-words text-sm">
+        <p dir="auto" className="whitespace-pre-wrap break-words text-sm">
           <LinkifyText
             text={message.content_text || t("unsupported")}
             isAgent={isAgent}

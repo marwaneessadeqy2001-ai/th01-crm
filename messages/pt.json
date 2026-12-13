@@ -2476,7 +2476,12 @@
     "loading": "Carregando..."
   },
   "UiPrimitives": {
-    "close": "Fechar"
+    "close": "Fechar",
+    "tagPicker": {
+      "search": "Buscar tags…",
+      "empty": "Nenhuma tag encontrada.",
+      "unknown": "Tag desconhecida"
+    }
   },
   "GatedButton": {
     "readOnly": "Somente leitura — sua função não pode {action}",

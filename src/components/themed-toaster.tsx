@@ -38,7 +38,10 @@ export function ThemedToaster() {
   return (
     <Toaster
       theme={isClient ? mode : DEFAULT_MODE}
-      position="top-right"
+      // Top-centre: the builders' Save / Activate / Active controls sit
+      // top-right, and a toast there covered them for its whole lifetime,
+      // so a second click right after saving hit the toast instead.
+      position="top-center"
       toastOptions={{
         style: {
           background: "var(--popover)",

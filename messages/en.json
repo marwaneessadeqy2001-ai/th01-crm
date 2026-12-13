@@ -2476,7 +2476,12 @@
     "loading": "Loading..."
   },
   "UiPrimitives": {
-    "close": "Close"
+    "close": "Close",
+    "tagPicker": {
+      "search": "Search tags…",
+      "empty": "No tags match.",
+      "unknown": "Unknown tag"
+    }
   },
   "GatedButton": {
     "readOnly": "Read-only — your role can't {action}",

@@ -174,6 +174,7 @@ export function AiPlayground({ onGoToSetup }: { onGoToSetup?: () => void }) {
       {/* Composer */}
       <div className="flex items-end gap-2 border-t border-border p-3">
         <textarea
+          dir="auto"
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}

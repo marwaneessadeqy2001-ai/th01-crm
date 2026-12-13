@@ -38,6 +38,8 @@ import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { TagCombobox } from "@/components/tags/tag-combobox";
+import { createClient } from "@/lib/supabase/client";
 import {
   Select,
   SelectContent,
@@ -655,21 +657,12 @@ function ConditionForm({
                 : t("fieldLabel")}
           </label>
           {subject === "tag" && tags.length > 0 ? (
-            <Select
+            <TagCombobox
+              tags={tags}
               value={cfg.subject_key ?? ""}
-              onValueChange={(v) => onUpdateConfig({ subject_key: v })}
-            >
-              <SelectTrigger className="bg-muted">
-                <SelectValue placeholder={t("pickTag")} />
-              </SelectTrigger>
-              <SelectContent>
-                {tags.map((t) => (
-                  <SelectItem key={t.id} value={t.id}>
-                    {t.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              onChange={(v) => onUpdateConfig({ subject_key: v })}
+              placeholder={t("pickTag")}
+            />
           ) : subject === "contact_field" ? (
             <Select
               value={cfg.subject_key ?? ""}
@@ -803,21 +796,12 @@ function SetTagForm({
         <div>
           <label className="mb-1 block text-xs text-muted-foreground">{t("tagLabel")}</label>
           {tags.length > 0 ? (
-            <Select
+            <TagCombobox
+              tags={tags}
               value={cfg.tag_id ?? ""}
-              onValueChange={(v) => onUpdateConfig({ tag_id: v })}
-            >
-              <SelectTrigger className="bg-muted">
-                <SelectValue placeholder={t("pickTag")} />
-              </SelectTrigger>
-              <SelectContent>
-                {tags.map((t) => (
-                  <SelectItem key={t.id} value={t.id}>
-                    {t.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              onChange={(v) => onUpdateConfig({ tag_id: v })}
+              placeholder={t("pickTag")}
+            />
           ) : (
             <Input
               value={cfg.tag_id ?? ""}
@@ -841,22 +825,24 @@ function SetTagForm({
 
 /**
  * Shared loader for both `condition` (subject=tag) and `set_tag`.
- * Falls back to raw UUID input if the endpoint is absent on older
- * deployments — the form remains authorable in that case.
+ * The forms fall back to a raw UUID input only while the account has
+ * no tags yet.
+ *
+ * Reads the table directly like every other tag picker in the app (RLS
+ * scopes rows to the caller's account). It used to fetch `/api/tags`,
+ * a route that does not exist, so the builder always showed the raw
+ * UUID input.
  */
 function useUserTags(): UserTag[] {
   const [tags, setTags] = useState<UserTag[]>([]);
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch("/api/tags").catch(() => null);
-        if (!res || !res.ok) return;
-        const json = (await res.json()) as { tags?: UserTag[] };
-        if (!cancelled) setTags(json.tags ?? []);
-      } catch {
-        // Tags endpoint absent — caller falls back to raw input.
-      }
+    void (async () => {
+      const { data } = await createClient()
+        .from("tags")
+        .select("id, name, color")
+        .order("name");
+      if (!cancelled && data) setTags(data as UserTag[]);
     })();
     return () => {
       cancelled = true;
