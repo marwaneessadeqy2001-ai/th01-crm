@@ -1,0 +1,28 @@
+[Unit]
+Description=TH01 CRM (Next.js standalone)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=th01crm
+Group=th01crm
+WorkingDirectory=/opt/th01-crm/current/.next/standalone
+EnvironmentFile=/etc/th01-crm/env
+Environment=NODE_OPTIONS=--max-old-space-size=1024
+ExecStart=/usr/local/bin/node server.js
+Restart=always
+RestartSec=5
+MemoryMax=1800M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/th01-crm/current/.next/standalone/.next/cache
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

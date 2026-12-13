@@ -1,0 +1,10 @@
+[Unit]
+Description=TH01 CRM nightly backup (Supabase tables + storage + config)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/node /usr/local/lib/th01/th01-backup.mjs
+Nice=10
+IOSchedulingClass=idle
+UMask=0077

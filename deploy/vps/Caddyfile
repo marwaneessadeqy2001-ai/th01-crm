@@ -1,0 +1,32 @@
+# TH01 CRM reverse proxy. Managed by deployment; see PROJECT_STATUS.md.
+(th01crm) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options SAMEORIGIN
+		-Server
+		-X-Powered-By
+	}
+	# Public signup disabled (also disabled in Supabase Auth).
+	@signup path /signup /signup/*
+	redir @signup /login 302
+	# Cron endpoints are called only from localhost by the systemd timer.
+	@cron path /api/automations/cron* /api/flows/cron*
+	respond @cron 404
+	reverse_proxy 127.0.0.1:3000
+	log {
+		output file /var/log/caddy/th01-crm.log {
+			roll_size 10MiB
+			roll_keep 5
+		}
+	}
+}
+
+# Temporary HTTPS hostname (no DNS change needed). Remove after the domain is live.
+<IP-WITH-DASHES>.sslip.io {
+	import th01crm
+}
+
+import /etc/caddy/sites-enabled/*.caddy

@@ -1,0 +1,6 @@
+[Unit]
+Description=TH01 CRM monitor every 5 minutes
+[Timer]
+OnCalendar=*:0/5
+[Install]
+WantedBy=timers.target

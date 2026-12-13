@@ -1,0 +1,10 @@
+[Unit]
+Description=TH01 CRM nightly backup at 02:30 UTC
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

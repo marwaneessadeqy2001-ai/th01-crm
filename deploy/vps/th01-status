@@ -1,0 +1,8 @@
+#!/bin/bash
+# Quick status: sudo th01-status
+echo "== services"; systemctl is-active th01-crm caddy th01-crm-cron.timer th01-crm-backup.timer th01-monitor.timer fail2ban | paste -sd' '
+echo "== resources"; uptime; free -h | head -2; df -h / | tail -1
+echo "== last metrics"; tail -3 /var/log/th01-crm/metrics.csv 2>/dev/null
+echo "== recent alerts"; tail -5 /var/log/th01-crm/alerts.log 2>/dev/null || echo none
+echo "== cron (last 3 errors)"; journalctl -u th01-crm-cron --since -1h -p warning --no-pager -q | tail -3
+echo "== backups"; ls -lh /var/backups/th01-crm/daily 2>/dev/null | tail -3

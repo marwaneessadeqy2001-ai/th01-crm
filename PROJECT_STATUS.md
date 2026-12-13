@@ -1,6 +1,6 @@
 # TH01 CRM — Project Status
 
-_Last updated: 2026-12-13 (session 2). Stable checkpoint: tag `v0.1-stable` (commit `f771d79`) on branch `th01/setup-fixes`; session 2 fixes are committed on the same branch._
+_Last updated: 2026-12-13 (session 3: VPS production deployment). Stable checkpoint: tag `v0.1-stable` (commit `f771d79`) on branch `th01/setup-fixes`; deployed commit `40d629d`._
 
 TH01 CRM is an internal WhatsApp CRM for TH01 Taalim, a fork of [WACRM](https://github.com/ArnasDon/wacrm) (MIT licence, kept).
 Goal: replace Garean (300 MAD/month) with 0 MAD setup and ≤ 50 MAD/month hosting.
@@ -77,13 +77,41 @@ A long-lived Meta **System User token** is saved in Settings → WhatsApp (never
 
 Reply latency was 5–8 s; two early replies took ~13 s while the PC's network was slow (Supabase `ECONNRESET` in the logs at the same time).
 
+### Session 3 — production deployment on an OVH VPS (2026-12-13)
+The CRM now runs 24/7 on a VPS, **independently of the PC**. Server details (IP, domain, IDs) are kept out of this public repo; the config files are in `deploy/vps/` (see its README for redeploy, rollback and restore).
+
+| Item | Result |
+|---|---|
+| Hardware (measured) | 2 vCPU (KVM, Haswell), 3.7 GiB RAM + 2 GB swap, 40 GB disk (17 % used) |
+| OS updated + rebooted; ufw (SSH rate-limited, 80, 443); fail2ban; unattended security upgrades; root login off | PASS |
+| SSH key login (via ssh-agent) | PASS. **Password login kept enabled on purpose** until the owner confirms OVH KVM/rescue access |
+| Node 24.22.0 (checksum verified), standalone build on the server (106 s), systemd service `Restart=always` | PASS — app uses ~95–110 MB RAM |
+| Secrets transferred over SSH into a root:app 640 file; temporary copies shredded; nothing printed or committed | PASS |
+| HTTPS on the CRM subdomain (Let's Encrypt via Caddy), HTTP → HTTPS | PASS. One new DNS **A record (DNS only)** added with owner approval; no existing record changed |
+| Public signup disabled in Supabase Auth (API returns `signup_disabled`); `/signup` redirects to `/login` | PASS |
+| Supabase Auth Site URL set to the CRM domain (password-reset links) | PASS |
+| Single scheduler: systemd timer every minute from localhost; cron paths return 404 publicly; no CRM Cloudflare worker; nothing running on the PC | PASS |
+| Meta webhook (TH01 CRM test app) moved to the VPS domain and verified by Meta; wrong verify token → 403; unsigned POST → 401 | PASS |
+| Live test (Meta test number): `EPS` → Darija welcome + product/price buttons in 4–5 s | PASS |
+| Preview button → PDF delivered, `PREVIEW_SENT` set | PASS |
+| Buy button → payment text, `PURCHASE_INTENT` set | PASS |
+| Payment reminder delivered 1 min after purchase intent (+15 s scheduler granularity) | PASS |
+| Preview follow-up correctly **skipped** (customer bought first); no duplicate messages or tags | PASS |
+| Webhook processing time at the proxy: 8–37 ms | PASS |
+| Nightly backup (tables + storage + config, 7 daily / 4 weekly): first run 37 tables, 223 rows, 1 file, 0 errors | PASS |
+| Monitoring every 5 min (health, services, RAM, disk, cron result) + `sudo th01-status` | PASS |
+| Reboot test: all services came back automatically, health 200 | PASS |
+
+Not re-tested in session 3: the follow-up *delivery* branch (customer previews and does not buy). It passed in sessions 1–2 and uses the same scheduler path as the reminder that passed here.
+
 ---
 
 ## 2. Architecture and configuration
 - **App:** Next.js 16.4.6 (App Router), React 19, TypeScript, Tailwind v4, next-intl. Read `node_modules/next/dist/docs/` before changing Next APIs (see `AGENTS.md`).
 - **Data:** Supabase (Postgres + Auth + Storage, RLS), free plan. Private buckets: avatars, flow-media, chat-media. Membership via `profiles.account_id`.
 - **WhatsApp:** Meta Cloud API. Webhook `POST /api/whatsapp/webhook` (HMAC with `META_APP_SECRET`). Dispatch order: flows → awaiting-reply resume → automations.
-- **Scheduled jobs:** `GET /api/automations/cron` (resumes `wait` steps) and `GET /api/flows/cron` (sweeps stale runs), both need header `x-cron-secret`. Locally a shell loop calls them every 20 s; in production a scheduler (Cloudflare Cron Trigger or system cron) must call them every minute.
+- **Scheduled jobs:** `GET /api/automations/cron` (resumes `wait` steps) and `GET /api/flows/cron` (sweeps stale runs), both need header `x-cron-secret`. In production the VPS systemd timer is the **only** scheduler (every minute). Do not run the local loop or a Cloudflare cron against the same database at the same time.
+- **Production hosting (session 3):** VPS, Caddy → Next standalone on 127.0.0.1:3000, systemd. See `deploy/vps/README.md`.
 - **Env keys** (`.env.local`, values never committed): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ENCRYPTION_KEY`, `META_APP_SECRET`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_APP_LOCALE`, `AUTOMATION_CRON_SECRET`.
 - **Supabase CLI:** not on PATH. Use it through `npx supabase` with `--remote` for remote commands.
 
@@ -117,15 +145,19 @@ Measured CPU on Cloudflare: webhook 3–6 ms; health 5–9 ms; login page 32–2
 
 ## 4. Blockers
 1. ~~Meta `#131005 Access denied` from Cloudflare~~ — **resolved in session 2**: with the permanent System User token, both a phone-number read and a message send from a Cloudflare Worker returned 200. Cloudflare egress is not blocked; the failure was tied to the temporary user token. (Tested with a minimal Worker calling Graph API v21.0, not the full OpenNext app.)
-2. **Hosting decision pending** (Cloudflare Paid vs VPS vs always-on PC + named tunnel). Nothing purchased.
+2. ~~Hosting decision pending~~ — **resolved in session 3**: OVH VPS (purchased by the owner), deployed and tested.
 
 ## 5. Known bugs and limitations
 - The "Not registered" banner was a false alarm for test numbers saved without a PIN (upstream issue #242). Registration later showed as Registered.
 - The **"send webhook" automation step** uses undici raw sockets (`src/lib/webhooks/pinned-fetch.ts`) and is likely **incompatible with Cloudflare Workers** (untested).
 - OpenNext warns it is not fully compatible with Windows. Build in WSL or CI for production.
 - `/api/health` can report the database "unreachable" on a cold start (2 s probe timeout); a retry is fine.
-- Supabase Free pauses after 7 days without activity (the every-minute cron prevents this once hosted).
-- The Quick Tunnel URL is temporary. Production needs a stable URL (a named tunnel requires a domain on Cloudflare).
+- Supabase Free pauses after 7 days without activity (the every-minute cron on the VPS prevents this).
+- Backups are stored on the VPS only (separate from Supabase, but not off-site). Copy them to the PC from time to time; free off-site storage is not set up.
+- Monitoring alerts are written to the server's log/journal only (no email/SMS push). A free external uptime check could be added later with owner approval.
+- The test WABA is also subscribed to another Meta app ("n8n"); left untouched.
+- Invitations: with signup disabled, the owner creates new team members (Supabase → Authentication → Users → Add user) or re-enables signup briefly.
+- Ubuntu's Caddy package is 2.6.x (security-patched by Ubuntu); the "no OCSP stapling" log line is harmless (Let's Encrypt ended OCSP).
 - **Fixed (session 2):** endless page refresh in `next dev`. Next's dev MCP file log (`.next/dev/logs/next-development.log`) was seen by the Turbopack watcher as a change, so every page load caused a rebuild and full reload. Fix: `experimental.mcpServer: false` in `next.config.ts`.
 - **Fixed (session 2):** `next dev` deleted `AGENTS.md` (with `agentRules: false` it strips its marker block); markers removed. `deploy/` is now excluded from `tsconfig.json`, so `npm run typecheck` passes again.
 - `npm start` warns that it does not support `output: "standalone"`; locally it serves pages and static files correctly. For a VPS use `node .next/standalone/server.js` (copy `public/` and `.next/static/` next to it).
@@ -135,6 +167,6 @@ Measured CPU on Cloudflare: webhook 3–6 ms; health 5–9 ms; login page 32–2
 
 ## 6. Next steps (in order)
 1. ~~Long-lived Meta System User token~~ — done in session 2; all WhatsApp tests pass.
-2. Compare hosting: Cloudflare Workers Paid ($5) vs a VPS (OpenNext not needed; `next start` + system cron + named tunnel or reverse proxy) vs an always-on PC. Include the #131005 retest from Cloudflare. **Owner approval before any purchase.**
+2. ~~Hosting~~ — done in session 3 (VPS). Remaining ops items: confirm OVH KVM/rescue access, then disable SSH password login; copy backups off-site periodically; remove or deactivate test data before real use.
 3. Simplify and customize TH01 CRM (branding, Darija-first UI text, remove unused modules) without breaking WACRM features. Re-run `npm run typecheck` and `npm test` after each change.
 4. Design a hybrid AI sales agent (Darija, Arabizi, French): rules and flows first, with AI fallback and human handoff. Not enabled until approved.

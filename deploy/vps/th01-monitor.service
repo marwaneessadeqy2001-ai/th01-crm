@@ -1,0 +1,5 @@
+[Unit]
+Description=TH01 CRM health and resource monitor
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/th01-monitor.sh
