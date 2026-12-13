@@ -1,0 +1,121 @@
+# TH01 CRM — Project Status
+
+_Last updated: 2026-12-13 (end of session 1). Stable checkpoint: tag `v0.1-stable` (commit `f771d79`) on branch `th01/setup-fixes`._
+
+TH01 CRM is an internal WhatsApp CRM for TH01 Taalim, a fork of [WACRM](https://github.com/ArnasDon/wacrm) (MIT licence, kept).
+Goal: replace Garean (300 MAD/month) with 0 MAD setup and ≤ 50 MAD/month hosting.
+
+> **This repository is public.** Never commit `.env*`, `.dev.vars`, tokens, keys, project refs or phone numbers.
+> Secrets live only in the local `.env.local` (gitignored) and in the CRM database (encrypted).
+
+## Ground rules (still in force)
+- Do not modify Garean or the production WhatsApp number. Use only the Meta **test** number.
+- No purchases or paid tiers without explicit owner approval.
+- No AI features enabled yet. No full UI redesign yet.
+- Do not modify global Git config. Repo-local identity: `TH01 Taalim` + GitHub noreply email.
+
+---
+
+## 1. Completed and tested
+
+### Setup
+| Item | Result |
+|---|---|
+| Dependencies (`npm ci`), Node 24 | PASS |
+| Typecheck | PASS |
+| Unit tests | PASS — 2027 / 2027 (before and after our changes) |
+| Supabase migrations 001–070 applied to remote project (050 and 056 don't exist upstream) | PASS |
+| `.env.local` generated (Supabase keys, random `ENCRYPTION_KEY` + `AUTOMATION_CRON_SECRET`, `META_APP_SECRET` filled by owner) | PASS |
+| Auth: sign-up trigger creates profile + account; password sign-in; RLS blocks anon | PASS |
+| `/api/health` (database ok) | PASS |
+| Cron endpoints: 401 without secret, 200 with it | PASS |
+| WhatsApp test number connected; webhook verified through a Cloudflare Quick Tunnel | PASS |
+| Webhook security: wrong verify token → 403, unsigned POST → 401 | PASS |
+| Inbound message received in inbox; outbound reply delivered | PASS |
+
+### EPS Primaire sales-flow test (built entirely in the UI — no code)
+Flow **"TEST - TH01 EPS Primaire sales"** (keyword `EPS`): welcome in Darija → product + price → buttons
+**شراء الحزمة** / **معاينة الحزمة**.
+- Buy → test payment instructions → tag `PURCHASE_INTENT`.
+- Preview → sample PDF (test file) → tag `PREVIEW_SENT` → "buy after preview" button.
+
+Automations (visual builder):
+- **"TEST - EPS follow-up 1 min after preview"**: on `PREVIEW_SENT` added → wait 1 min → if no `PURCHASE_INTENT` → Darija follow-up.
+- **"TEST - EPS payment reminder 1 min after purchase intent"** (made with *Duplicate*, then edited): on `PURCHASE_INTENT` added → wait 1 min → if no `PAYMENT_CONFIRMED` → Darija payment reminder.
+- Tag `PAYMENT_CONFIRMED` = manual confirmation by an agent (separate from purchase intent).
+
+| Live test (Meta test number) | Result |
+|---|---|
+| Preview branch: PDF delivered, tag set | PASS |
+| Buy branch: payment text, tag set | PASS |
+| Follow-up arrives 1 min after preview | PASS |
+| Follow-up skipped when the customer bought first | PASS |
+| Payment reminder arrives 1 min after purchase intent | PASS |
+| Reminder cancelled when agent adds `PAYMENT_CONFIRMED` before it fires | PASS |
+| Repeat `EPS` during an active run / double tap → no duplicate messages or tags | PASS |
+| Repeat `EPS` after completion → no second follow-up (tag already present) | PASS |
+| Create / edit / activate / deactivate / duplicate automations without code | PASS |
+
+### Code fixes in `v0.1-stable`
+- Searchable **tag picker** (`src/components/tags/tag-combobox.tsx`) replaces raw tag-ID inputs in the flow and automation builders. Root cause: the flow builder called a non-existent `/api/tags`; it now reads tags through the Supabase client.
+- Automation condition step: the `tag_presence` operand uses the tag picker.
+- **Arabic RTL**: inputs and textareas default to `dir="auto"`; message bubbles, lightbox, sidebar and composer render Darija right-to-left.
+- **Toasts** moved to top-center so they no longer cover Save / Active controls.
+- i18n strings added for en / ko / pt / es.
+
+---
+
+## 2. Architecture and configuration
+- **App:** Next.js 16.4.6 (App Router), React 19, TypeScript, Tailwind v4, next-intl. Read `node_modules/next/dist/docs/` before changing Next APIs (see `AGENTS.md`).
+- **Data:** Supabase (Postgres + Auth + Storage, RLS), free plan. Private buckets: avatars, flow-media, chat-media. Membership via `profiles.account_id`.
+- **WhatsApp:** Meta Cloud API. Webhook `POST /api/whatsapp/webhook` (HMAC with `META_APP_SECRET`). Dispatch order: flows → awaiting-reply resume → automations.
+- **Scheduled jobs:** `GET /api/automations/cron` (resumes `wait` steps) and `GET /api/flows/cron` (sweeps stale runs), both need header `x-cron-secret`. Locally a shell loop calls them every 20 s; in production a scheduler (Cloudflare Cron Trigger or system cron) must call them every minute.
+- **Env keys** (`.env.local`, values never committed): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ENCRYPTION_KEY`, `META_APP_SECRET`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_APP_LOCALE`, `AUTOMATION_CRON_SECRET`.
+- **Supabase CLI:** not on PATH. Use it through `npx supabase` with `--remote` for remote commands.
+
+### Run locally
+```bash
+npm run dev                                   # http://localhost:3000
+cloudflared tunnel --url http://localhost:3000 # temporary public URL → set Meta callback to <url>/api/whatsapp/webhook
+# plus a loop calling both cron endpoints with x-cron-secret every 20–60 s
+```
+The Quick Tunnel URL changes every restart, so the Meta webhook callback must be updated each time.
+
+---
+
+## 3. Cloudflare Workers results (OpenNext) — see `deploy/cloudflare/`
+Deployment files are kept in `deploy/cloudflare/` (wrangler config, OpenNext config, a `scheduled()` wrapper for the cron jobs, and a README with redeploy steps). The test worker was **deleted** after testing.
+
+| Check | Result |
+|---|---|
+| OpenNext build of Next 16 | PASS |
+| Bundle size | 17.4 MiB raw / 4.0 MiB gzip (limit 64 MiB on all plans) — PASS |
+| Health, login page, webhook signature check, cron auth | PASS on real Cloudflare |
+| Cloud Cron Trigger (every minute) resumes delayed automation jobs | PASS |
+| WhatsApp send from Cloudflare | **FAIL — Meta `(#131005) Access denied`** |
+
+Measured CPU on Cloudflare: webhook 3–6 ms; health 5–9 ms; login page 32–276 ms; cron run 27–221 ms.
+**Workers Free caps CPU at 10 ms/request.** Pages and cron consistently exceed it, so Free is not reliable; **Workers Paid ($5 ≈ 50 MAD/month)** fits TH01's estimated usage (~11 M CPU-ms and ~180 k requests/month vs 30 M and 10 M included).
+
+---
+
+## 4. Blockers
+1. **Meta access token.** The current token is a temporary user token that expires on 2026-12-13 at 06:00 UTC. No messages can be sent until a **long-lived System User token** is created (Business Settings → System users → generate a token with `whatsapp_business_messaging` and `whatsapp_business_management`) and saved in Settings → WhatsApp.
+2. **Meta `#131005 Access denied` from Cloudflare.** The cloud cron reached Meta, but the send was refused. The same token worked from the PC, and a missing User-Agent was ruled out. Not resolved: retest with the System User token, then check app permissions and whether Meta blocks Cloudflare egress.
+3. **Hosting decision pending** (Cloudflare Paid vs VPS vs always-on PC + named tunnel). Nothing purchased.
+
+## 5. Known bugs and limitations
+- The "Not registered" banner was a false alarm for test numbers saved without a PIN (upstream issue #242). Registration later showed as Registered.
+- The **"send webhook" automation step** uses undici raw sockets (`src/lib/webhooks/pinned-fetch.ts`) and is likely **incompatible with Cloudflare Workers** (untested).
+- OpenNext warns it is not fully compatible with Windows. Build in WSL or CI for production.
+- `/api/health` can report the database "unreachable" on a cold start (2 s probe timeout); a retry is fine.
+- Supabase Free pauses after 7 days without activity (the every-minute cron prevents this once hosted).
+- The Quick Tunnel URL is temporary. Production needs a stable URL (a named tunnel requires a domain on Cloudflare).
+- Pre-existing upstream lint warnings in `contact-sidebar.tsx`.
+- Test data in the database (TEST flow, TEST automations, test tags, test contact) is intentionally kept. Remove it or deactivate it before real use.
+
+## 6. Next steps (in order)
+1. Create a long-lived Meta System User token; save it in Settings → WhatsApp; re-verify sending from local.
+2. Compare hosting: Cloudflare Workers Paid ($5) vs a VPS (OpenNext not needed; `next start` + system cron + named tunnel or reverse proxy) vs an always-on PC. Include the #131005 retest from Cloudflare. **Owner approval before any purchase.**
+3. Simplify and customize TH01 CRM (branding, Darija-first UI text, remove unused modules) without breaking WACRM features. Re-run `npm run typecheck` and `npm test` after each change.
+4. Design a hybrid AI sales agent (Darija, Arabizi, French): rules and flows first, with AI fallback and human handoff. Not enabled until approved.
