@@ -33,6 +33,14 @@
  */
 
 import { supabaseAdmin } from "./admin-client";
+import { lazyCatalog, loadCatalog } from "@/lib/commerce/catalog";
+import {
+  CatalogVariableError,
+  hasCatalogRefs,
+  renderDeep,
+  UNRENDERED_KEYS,
+  type Catalog,
+} from "@/lib/commerce/variables";
 import {
   engineSendInteractiveButtons,
   engineSendInteractiveList,
@@ -474,7 +482,7 @@ async function sendButtonsAndSuspend(
   run: FlowRunRow,
   node: FlowNodeRow,
 ): Promise<{ outcome: "advanced"; node_key: string }> {
-  const cfg = node.config as unknown as SendButtonsNodeConfig;
+  const cfg = await renderConfig(run, node.config as unknown as SendButtonsNodeConfig);
   // Every customer-visible string is interpolated against run.vars —
   // same treatment send_message / collect_input already get (#553).
   // `reply_id` is deliberately NOT interpolated: it is the routing key
@@ -487,13 +495,10 @@ async function sendButtonsAndSuspend(
     userId: run.user_id,
     conversationId: run.conversation_id!,
     contactId: run.contact_id!,
-    bodyText: interpolateVars(cfg.text, run.vars),
-    headerText: interpolateOptionalVars(cfg.header_text, run.vars),
-    footerText: interpolateOptionalVars(cfg.footer_text, run.vars),
-    buttons: cfg.buttons.map((b) => ({
-      id: b.reply_id,
-      title: interpolateVars(b.title, run.vars),
-    })),
+    bodyText: cfg.text,
+    headerText: cfg.header_text,
+    footerText: cfg.footer_text,
+    buttons: cfg.buttons.map((b) => ({ id: b.reply_id, title: b.title })),
   });
   await logEvent(db, run.id, "message_sent", node.node_key, {
     node_type: "send_buttons",
@@ -520,24 +525,24 @@ async function sendListAndSuspend(
   run: FlowRunRow,
   node: FlowNodeRow,
 ): Promise<{ outcome: "advanced"; node_key: string }> {
-  const cfg = node.config as unknown as SendListNodeConfig;
-  // See sendButtonsAndSuspend — interpolate every visible string,
+  // See sendButtonsAndSuspend — every visible string is interpolated,
   // never the row `reply_id`.
+  const cfg = await renderConfig(run, node.config as unknown as SendListNodeConfig);
   const { whatsapp_message_id } = await engineSendInteractiveList({
     accountId: run.account_id,
     userId: run.user_id,
     conversationId: run.conversation_id!,
     contactId: run.contact_id!,
-    bodyText: interpolateVars(cfg.text, run.vars),
-    buttonLabel: interpolateVars(cfg.button_label, run.vars),
-    headerText: interpolateOptionalVars(cfg.header_text, run.vars),
-    footerText: interpolateOptionalVars(cfg.footer_text, run.vars),
+    bodyText: cfg.text,
+    buttonLabel: cfg.button_label,
+    headerText: cfg.header_text,
+    footerText: cfg.footer_text,
     sections: cfg.sections.map((s) => ({
-      title: interpolateOptionalVars(s.title, run.vars),
+      title: s.title,
       rows: s.rows.map((r) => ({
         id: r.reply_id,
-        title: interpolateVars(r.title, run.vars),
-        description: interpolateOptionalVars(r.description, run.vars),
+        title: r.title,
+        description: r.description,
       })),
     })),
   });
@@ -637,34 +642,35 @@ async function evaluateConditionNode(
 }
 
 /**
- * Tiny `{{vars.foo}}` interpolation. Used by send_message + collect_input
- * prompt text so a captured `name` can show up in the next prompt
- * ("Thanks {{vars.name}}, what's your email?"). Missing vars render as
- * empty string — the same behavior as the automations engine.
+ * A node's config with every placeholder resolved. Throws
+ * CatalogVariableError before anything is sent when a product or payment
+ * value is missing. The catalog is only loaded when the node uses it.
  */
-function interpolateVars(template: string, vars: Record<string, unknown>): string {
-  if (!template) return "";
-  return template.replace(/\{\{vars\.([a-zA-Z0-9_]+)\}\}/g, (_, key) => {
-    const v = vars[key];
-    return v === undefined || v === null ? "" : String(v);
-  });
+async function renderConfig<T>(run: FlowRunRow, config: T): Promise<T> {
+  const needsCatalog = hasCatalogRefs(config);
+  return renderDeep(
+    config,
+    {
+      vars: run.vars,
+      catalog: needsCatalog ? await run.commerce?.catalog() : null,
+      productId: run.commerce?.productId,
+      quote: run.quote,
+    },
+    UNRENDERED_KEYS,
+  );
 }
 
-/**
- * `interpolateVars` for optional config fields (header_text, footer_text,
- * list section titles, row descriptions). An absent field stays absent
- * — `interpolateVars(undefined)` would return "" and meta-api treats
- * header/footer/description by truthiness, so "" is harmless there, but
- * keeping `undefined` means the payload we log and send matches what
- * the author configured rather than sprouting empty strings.
- */
-function interpolateOptionalVars(
-  template: string | undefined,
-  vars: Record<string, unknown>,
-): string | undefined {
-  return template === undefined || template === null
-    ? undefined
-    : interpolateVars(template, vars);
+/** A message that needs a missing price or account goes to a person. */
+async function flagCatalogFailure(
+  db: AdminClient,
+  run: FlowRunRow,
+  err: unknown,
+): Promise<void> {
+  if (!(err instanceof CatalogVariableError) || !run.conversation_id) return;
+  await db
+    .from("conversations")
+    .update({ status: "pending", updated_at: new Date().toISOString() })
+    .eq("id", run.conversation_id);
 }
 
 async function endRun(
@@ -740,12 +746,13 @@ async function advanceNodes(
     if (node.node_type === "send_message") {
       const cfg = node.config as unknown as SendMessageNodeConfig;
       try {
+        const { text } = await renderConfig(run, cfg);
         const { whatsapp_message_id } = await engineSendText({
           accountId: run.account_id,
     userId: run.user_id,
           conversationId: run.conversation_id!,
           contactId: run.contact_id!,
-          text: interpolateVars(cfg.text, run.vars),
+          text,
         });
         await logEvent(db, run.id, "message_sent", node.node_key, {
           node_type: "send_message",
@@ -756,6 +763,7 @@ async function advanceNodes(
           reason: "send_text_failed",
           detail: err instanceof Error ? err.message : String(err),
         });
+        await flagCatalogFailure(db, run, err);
         await endRun(db, run.id, "failed", "send_text_failed");
         return { outcome: "completed" };
       }
@@ -765,6 +773,7 @@ async function advanceNodes(
     if (node.node_type === "send_media") {
       const cfg = node.config as unknown as SendMediaNodeConfig;
       try {
+        const rendered = await renderConfig(run, cfg);
         const { whatsapp_message_id } = await engineSendMedia({
           accountId: run.account_id,
     userId: run.user_id,
@@ -772,9 +781,7 @@ async function advanceNodes(
           contactId: run.contact_id!,
           kind: cfg.media_type,
           link: cfg.media_url,
-          caption: cfg.caption
-            ? interpolateVars(cfg.caption, run.vars)
-            : undefined,
+          caption: rendered.caption || undefined,
           filename:
               cfg.media_type === "document"
                 ? documentFilename(cfg.filename, cfg.media_url)
@@ -790,6 +797,7 @@ async function advanceNodes(
           reason: "send_media_failed",
           detail: err instanceof Error ? err.message : String(err),
         });
+        await flagCatalogFailure(db, run, err);
         await endRun(db, run.id, "failed", "send_media_failed");
         return { outcome: "completed" };
       }
@@ -801,12 +809,13 @@ async function advanceNodes(
       // wake us up via handleReplyForActiveRun's collect_input branch.
       const cfg = node.config as unknown as CollectInputNodeConfig;
       try {
+        const { prompt_text } = await renderConfig(run, cfg);
         const { whatsapp_message_id } = await engineSendText({
           accountId: run.account_id,
     userId: run.user_id,
           conversationId: run.conversation_id!,
           contactId: run.contact_id!,
-          text: interpolateVars(cfg.prompt_text, run.vars),
+          text: prompt_text,
         });
         await logEvent(db, run.id, "message_sent", node.node_key, {
           node_type: "collect_input",
@@ -828,6 +837,7 @@ async function advanceNodes(
           reason: "collect_input_prompt_failed",
           detail: err instanceof Error ? err.message : String(err),
         });
+        await flagCatalogFailure(db, run, err);
         await endRun(db, run.id, "failed", "collect_input_prompt_failed");
         return { outcome: "completed" };
       }
@@ -914,6 +924,7 @@ async function advanceNodes(
           reason: "send_buttons_failed",
           detail: err instanceof Error ? err.message : String(err),
         });
+        await flagCatalogFailure(db, run, err);
         await endRun(db, run.id, "failed", "send_buttons_failed");
         return { outcome: "completed" };
       }
@@ -939,6 +950,7 @@ async function advanceNodes(
           reason: "send_list_failed",
           detail: err instanceof Error ? err.message : String(err),
         });
+        await flagCatalogFailure(db, run, err);
         await endRun(db, run.id, "failed", "send_list_failed");
         return { outcome: "completed" };
       }
@@ -1083,6 +1095,7 @@ export async function dispatchInboundToFlows(
         ? new Map(ctx.nodes.filter((n) => n.flow_id === flowId).map((n) => [n.node_key, n]))
         : loadAllNodes(db, flowId);
     const activeFlows = ctx?.flows.filter((f) => f.status === "active");
+    const catalog = catalogSource(db, input.accountId, ctx);
     const runIds = runs.map((r) => r.id);
     const activeRun = runs.find((r) => r.status === "active") ?? null;
 
@@ -1164,6 +1177,7 @@ export async function dispatchInboundToFlows(
           ? findInterruptingFlow(live.others, live.flow, input.message.text)
           : null;
       if (!target) {
+        live.run.commerce = { productId: live.flow.product_id ?? null, catalog };
         return handleReplyForActiveRun(
           db,
           live.run,
@@ -1191,7 +1205,7 @@ export async function dispatchInboundToFlows(
         switched_to_flow_id: target.id,
       });
       ownedRunId = null;
-      return startNewRun(db, target, input, targetNodes);
+      return startNewRun(db, target, input, targetNodes, catalog);
     }
 
     // No active run → look for a flow whose entry trigger matches.
@@ -1205,8 +1219,14 @@ export async function dispatchInboundToFlows(
     if (!flow || !flow.entry_node_id) {
       return { consumed: false, outcome: "no_match" };
     }
-    const nodes = await nodesOf(flow.id);
-    return startNewRun(db, flow, input, nodes);
+    // A first-time contact arrives without the catalog: fetch it alongside
+    // the nodes so the reply does not wait for it separately. A failure
+    // here is retried, and fails closed, when the message is rendered.
+    const [nodes] = await Promise.all([
+      nodesOf(flow.id),
+      flow.product_id ? catalog().catch(() => null) : null,
+    ]);
+    return startNewRun(db, flow, input, nodes, catalog);
   } catch (err) {
     console.error(
       "[flows] dispatchInboundToFlows threw:",
@@ -1349,12 +1369,13 @@ async function handleLoggedReply(
         // Customer typed something we couldn't accept (empty after trim,
         // or var_key missing — rare). Re-send the prompt so they try again.
         const cfg = currentNode.config as unknown as CollectInputNodeConfig;
+        const { prompt_text } = await renderConfig(run, cfg);
         await engineSendText({
           accountId: run.account_id,
           userId: run.user_id,
           conversationId: run.conversation_id!,
           contactId: run.contact_id!,
-          text: interpolateVars(cfg.prompt_text, run.vars),
+          text: prompt_text,
         });
       }
     } catch (err) {
@@ -1362,6 +1383,7 @@ async function handleLoggedReply(
         reason: "reprompt_send_failed",
         detail: err instanceof Error ? err.message : String(err),
       });
+      await flagCatalogFailure(db, run, err);
     }
     return { consumed: true, flow_run_id: run.id, outcome: "fallback_fired" };
   }
@@ -1421,11 +1443,28 @@ async function lostReplyRace(
   };
 }
 
+/**
+ * The catalog that came with the inbound message, or a lazy load for the
+ * paths without it.
+ */
+function catalogSource(
+  db: AdminClient,
+  accountId: string,
+  ctx: DispatchInboundInput["context"],
+): () => Promise<Catalog> {
+  if (ctx?.products && ctx.payment_methods) {
+    const loaded = { products: ctx.products, paymentMethods: ctx.payment_methods };
+    return async () => loaded;
+  }
+  return lazyCatalog(() => loadCatalog(db, accountId));
+}
+
 async function startNewRun(
   db: AdminClient,
   flow: FlowRow,
   input: DispatchInboundInput,
   nodes: Map<string, FlowNodeRow>,
+  catalog: () => Promise<Catalog>,
 ): Promise<DispatchInboundResult> {
   // INSERT — partial unique index `idx_one_active_run_per_contact`
   // catches concurrent inserts with 23505. We catch and return as
@@ -1446,6 +1485,10 @@ async function startNewRun(
     if (!atomic.data) return { consumed: true, outcome: "duplicate_inbound_ignored" };
     run = atomic.data as FlowRunRow;
   } else {
+    // A failed load leaves no quote; rendering then fails closed.
+    const product = flow.product_id
+      ? (await catalog().catch(() => null))?.products.find((p) => p.id === flow.product_id)
+      : undefined;
     const { data: inserted, error: insErr } = await db
       .from("flow_runs")
       .insert({
@@ -1462,6 +1505,9 @@ async function startNewRun(
         conversation_id: input.conversationId,
         status: "active",
         current_node_key: flow.entry_node_id,
+        ...(product && {
+          quote: { product_id: product.id, price: product.price, currency: product.currency },
+        }),
       })
       .select("*")
       .maybeSingle();
@@ -1496,6 +1542,8 @@ async function startNewRun(
       if (error) console.error("[flows] execution_count rpc error:", error.message);
     });
   }
+
+  run.commerce = { productId: flow.product_id ?? null, catalog };
 
   // Run the advance loop starting from the entry node.
   const outcome = await advanceFromNodeKey(db, run, flow.entry_node_id!, nodes);

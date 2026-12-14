@@ -41,7 +41,8 @@
     "defaultAvatar": "Avatar",
     "menuProfile": "Perfil",
     "menuSettings": "Configurações",
-    "menuSignOut": "Sair"
+    "menuSignOut": "Sair",
+    "products": "Produtos"
   },
   "Header": {
     "dashboard": "Painel",
@@ -58,7 +59,8 @@
     "defaultAvatar": "Avatar",
     "menuProfile": "Perfil",
     "menuSettings": "Configurações",
-    "menuSignOut": "Sair"
+    "menuSignOut": "Sair",
+    "products": "Produtos"
   },
   "ModeToggle": {
     "switchMode": "Mudar para o modo {mode}"
@@ -1656,6 +1658,11 @@
       "save": "Salvar",
       "descriptionPlaceholder": "Adicione uma breve descrição (interna — os clientes não a veem)",
       "descriptionLabel": "Descrição do fluxo"
+    },
+    "product": {
+      "label": "Produto",
+      "none": "Sem produto",
+      "hint": "Variáveis da mensagem: {price} · {name} · {payment}"
     }
   },
   "Settings": {
@@ -2051,6 +2058,7 @@
       "fields": "Campos e tags",
       "deals": "Negócios e moeda",
       "inbox": "Caixa de entrada",
+      "payment-methods": "Métodos de pagamento",
       "members": "Membros da equipe",
       "api": "Chaves de API"
     },
@@ -2336,6 +2344,33 @@
       "textPlaceholder": "O texto da mensagem a inserir",
       "cancel": "Cancelar",
       "save": "Salvar"
+    },
+    "paymentMethods": {
+      "title": "Métodos de pagamento",
+      "description": "Instruções enviadas aos clientes. Compartilhadas por todos os produtos, salvo se atribuídas a um.",
+      "add": "Adicionar método",
+      "edit": "Editar método",
+      "empty": "Ainda não há métodos de pagamento.",
+      "label": "Nome",
+      "code": "Código",
+      "codeHint": "Usado nas mensagens como {example}.",
+      "instructions": "Instruções enviadas ao cliente",
+      "product": "Aplica-se a",
+      "shared": "Todos os produtos",
+      "position": "Ordem",
+      "active": "Ativo",
+      "inactive": "Inativo",
+      "save": "Salvar",
+      "cancel": "Cancelar",
+      "delete": "Excluir",
+      "deleteConfirm": "Excluir este método? As mensagens que o usam vão parar e passar para uma pessoa.",
+      "saved": "Método de pagamento salvo",
+      "deleted": "Método de pagamento excluído",
+      "loadError": "Não foi possível carregar os métodos de pagamento",
+      "saveError": "Não foi possível salvar o método de pagamento",
+      "duplicate": "Esse código já está em uso para este produto.",
+      "invalid": "Verifique o nome, o código e as instruções.",
+      "readOnly": "Somente administradores podem alterar os métodos de pagamento."
     }
   },
   "SignupPage": {
@@ -2776,7 +2811,8 @@
       "setTagNeedsTag": "O nó Marcar contato precisa de uma tag para aplicar.",
       "setTagNeedsNext": "O nó Marcar contato precisa apontar para um próximo nó.",
       "setTagMissingNext": "O nó Marcar contato aponta para um nó inexistente: \"{key}\".",
-      "unknownNodeType": "Tipo de nó desconhecido: \"{type}\"."
+      "unknownNodeType": "Tipo de nó desconhecido: \"{type}\".",
+      "catalogUnresolved": "Nó \"{key}\": {placeholder} não tem valor. Verifique o produto do fluxo e os métodos de pagamento."
     },
     "automations": {
       "needsStep": "automações ativas precisam de pelo menos uma etapa",
@@ -3086,5 +3122,38 @@
       "invalidPauseMinutes": "bot_pause_minutes deve ser um número inteiro entre 0 e 43200.",
       "notConfigured": "Conecte primeiro um número do WhatsApp."
     }
+  },
+  "Products": {
+    "title": "Produtos",
+    "description": "O que você vende. Os fluxos usam estes preços e nomes.",
+    "add": "Adicionar produto",
+    "edit": "Editar produto",
+    "empty": "Ainda não há produtos.",
+    "name": "Nome",
+    "code": "Código",
+    "codeHint": "Letras minúsculas, dígitos e _. Usado nas variáveis de mensagem.",
+    "price": "Preço",
+    "currency": "Moeda",
+    "kind": "Tipo",
+    "readyMade": "Pronto",
+    "personalized": "Personalizado",
+    "details": "Descrição",
+    "active": "Ativo",
+    "inactive": "Inativo",
+    "delivery": "A confirmação do pagamento e a entrega são manuais.",
+    "linkedFlows": "Fluxos: {names}",
+    "noFlows": "Nenhum fluxo usa este produto.",
+    "save": "Salvar",
+    "cancel": "Cancelar",
+    "delete": "Excluir",
+    "deleteConfirm": "Excluir este produto e os métodos de pagamento próprios dele?",
+    "saved": "Produto salvo",
+    "deleted": "Produto excluído",
+    "loadError": "Não foi possível carregar os produtos",
+    "saveError": "Não foi possível salvar o produto",
+    "duplicate": "Esse código já está em uso.",
+    "inUse": "Um fluxo usa este produto. Desative-o em vez disso.",
+    "invalid": "Verifique o nome, o código e o preço.",
+    "readOnly": "Somente administradores podem alterar produtos."
   }
 }

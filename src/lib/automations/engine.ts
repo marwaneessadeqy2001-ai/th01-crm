@@ -19,6 +19,15 @@ import type {
   AssignConversationStepConfig,
 } from '@/types'
 import { supabaseAdmin } from './admin-client'
+import { loadCatalog } from '@/lib/commerce/catalog'
+import {
+  CatalogVariableError,
+  hasCatalogRefs,
+  renderDeep,
+  renderTemplate,
+  UNRENDERED_KEYS,
+  type RenderContext,
+} from '@/lib/commerce/variables'
 import { addContactTagIfAbsent } from '@/lib/contacts/tag-write'
 import { MAX_TAG_CHAIN_DEPTH, getTagChainDepth } from '@/lib/contacts/tag-chain'
 import { engineSendText, engineSendTemplate, engineSendInteractive } from './meta-send'
@@ -602,6 +611,14 @@ async function executeStepsFrom(args: ExecuteArgs): Promise<ScopeOutcome> {
       })
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
+      // A message that needs a missing price or account goes to a person.
+      if (err instanceof CatalogVariableError && args.contactId) {
+        await supabaseAdmin()
+          .from('conversations')
+          .update({ status: 'pending', updated_at: new Date().toISOString() })
+          .eq('contact_id', args.contactId)
+          .eq('account_id', args.automation.account_id)
+      }
       results.push({
         step_id: step.id,
         step_type: step.step_type,
@@ -771,7 +788,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
     case 'send_message': {
       const cfg = step.step_config as SendMessageStepConfig
       if (!args.contactId) throw new Error(tErr('needsContact', { step: 'send_message' }))
-      const text = interpolate(cfg.text, args)
+      const text = await interpolate(cfg.text, args)
       if (!text.trim()) throw new Error(tErr('emptyText'))
       const conversationId = await resolveConversationId(args)
       const { whatsapp_message_id } = await engineSendText({
@@ -786,8 +803,16 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
 
     case 'send_buttons':
     case 'send_list': {
-      const payload = step.step_config as SendButtonsStepConfig | SendListStepConfig
+      const authored = step.step_config as SendButtonsStepConfig | SendListStepConfig
       if (!args.contactId) throw new Error(tErr('needsContact', { step: step.step_type }))
+      // Only product / payment placeholders are expanded in menus.
+      const payload = hasCatalogRefs(authored)
+        ? renderDeep(
+            authored,
+            { ...(await catalogContext(args, 'keep')), catalogOnly: true },
+            UNRENDERED_KEYS,
+          )
+        : authored
       // Validate against Meta's limits before the network call so a bad
       // payload surfaces as a clear failed-step detail rather than a raw
       // Meta 400 mid-conversation.
@@ -827,6 +852,9 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
             })
             .map((k) => String(cfg.variables![k]))
         : []
+      for (let i = 0; i < params.length; i++) {
+        if (hasCatalogRefs(params[i])) params[i] = await interpolate(params[i], args)
+      }
       const { whatsapp_message_id } = await engineSendTemplate({
         accountId: args.automation.account_id,
         userId: args.automation.user_id,
@@ -918,7 +946,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       if (!args.contactId) throw new Error(tErr('needsContact', { step: 'update_contact_field' }))
       // Resolve workflow variables ({{ vars.* }}, {{ message.text }}) so custom
       // values can be populated dynamically from the triggering context.
-      const value = interpolate(cfg.value, args)
+      const value = await interpolate(cfg.value, args)
 
       // Custom fields are encoded as `custom:<custom_field_id>`; anything else
       // is a built-in contact column.
@@ -985,7 +1013,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
         pipeline_id: cfg.pipeline_id,
         stage_id: cfg.stage_id,
         contact_id: args.contactId,
-        title: interpolate(cfg.title, args),
+        title: await interpolate(cfg.title, args),
         value: cfg.value ?? 0,
         currency: acct?.default_currency ?? 'USD',
         status: 'open',
@@ -1003,7 +1031,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       if (!(await isDeliverableUrl(cfg.url))) {
         throw new Error(tErr('destinationNotAllowed'))
       }
-      const body = cfg.body_template ? interpolate(cfg.body_template, args) : JSON.stringify(args.context)
+      const body = cfg.body_template ? await interpolate(cfg.body_template, args) : JSON.stringify(args.context)
       const res = await pinnedFetch(cfg.url, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...(cfg.headers ?? {}) },
@@ -1204,13 +1232,28 @@ function waitMs(cfg: WaitStepConfig): number {
   return Math.max(1_000, cfg.amount * unitMs)
 }
 
-function interpolate(s: string, args: ExecuteArgs): string {
-  return s.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, key) => {
-    const [ns, prop] = String(key).split('.')
-    if (ns === 'message' && prop === 'text') return String(args.context.message_text ?? '')
-    if (ns === 'vars' && prop) return String(args.context.vars?.[prop] ?? '')
-    return ''
-  })
+async function catalogContext(
+  args: ExecuteArgs,
+  unknown: 'keep' | 'empty',
+): Promise<RenderContext> {
+  return {
+    vars: args.context.vars,
+    messageText: String(args.context.message_text ?? ''),
+    catalog: await loadCatalog(supabaseAdmin(), args.automation.account_id),
+    unknown,
+  }
+}
+
+async function interpolate(s: string, args: ExecuteArgs): Promise<string> {
+  // The catalog is only loaded when the text uses it.
+  const ctx: RenderContext = hasCatalogRefs(s)
+    ? await catalogContext(args, 'empty')
+    : {
+        vars: args.context.vars,
+        messageText: String(args.context.message_text ?? ''),
+        unknown: 'empty',
+      }
+  return renderTemplate(s, ctx)
 }
 
 async function appendResults(

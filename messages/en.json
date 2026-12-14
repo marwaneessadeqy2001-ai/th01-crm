@@ -41,7 +41,8 @@
     "defaultAvatar": "Avatar",
     "menuProfile": "Profile",
     "menuSettings": "Settings",
-    "menuSignOut": "Sign out"
+    "menuSignOut": "Sign out",
+    "products": "Products"
   },
   "Header": {
     "dashboard": "Dashboard",
@@ -58,7 +59,8 @@
     "defaultAvatar": "Avatar",
     "menuProfile": "Profile",
     "menuSettings": "Settings",
-    "menuSignOut": "Sign out"
+    "menuSignOut": "Sign out",
+    "products": "Products"
   },
   "ModeToggle": {
     "switchMode": "Switch to {mode} mode"
@@ -1656,6 +1658,11 @@
       "save": "Save",
       "descriptionPlaceholder": "Add a short description (internal — customers don't see this)",
       "descriptionLabel": "Flow description"
+    },
+    "product": {
+      "label": "Product",
+      "none": "No product",
+      "hint": "Message variables: {price} · {name} · {payment}"
     }
   },
   "Settings": {
@@ -2051,6 +2058,7 @@
       "fields": "Fields & tags",
       "deals": "Deals & currency",
       "inbox": "Inbox",
+      "payment-methods": "Payment methods",
       "members": "Team members",
       "api": "API keys"
     },
@@ -2336,6 +2344,33 @@
       "textPlaceholder": "The message text to insert",
       "cancel": "Cancel",
       "save": "Save"
+    },
+    "paymentMethods": {
+      "title": "Payment methods",
+      "description": "Instructions sent to customers. Shared by all products unless assigned to one.",
+      "add": "Add method",
+      "edit": "Edit method",
+      "empty": "No payment methods yet.",
+      "label": "Label",
+      "code": "Code",
+      "codeHint": "Used in messages as {example}.",
+      "instructions": "Instructions sent to the customer",
+      "product": "Applies to",
+      "shared": "All products",
+      "position": "Order",
+      "active": "Active",
+      "inactive": "Inactive",
+      "save": "Save",
+      "cancel": "Cancel",
+      "delete": "Delete",
+      "deleteConfirm": "Delete this method? Messages that use it will stop and go to a person.",
+      "saved": "Payment method saved",
+      "deleted": "Payment method deleted",
+      "loadError": "Could not load payment methods",
+      "saveError": "Could not save the payment method",
+      "duplicate": "That code is already used for this product.",
+      "invalid": "Check the label, code and instructions.",
+      "readOnly": "Only admins can change payment methods."
     }
   },
   "SignupPage": {
@@ -2776,7 +2811,8 @@
       "setTagNeedsTag": "Set-tag needs a tag to apply.",
       "setTagNeedsNext": "Set-tag must point to a next node.",
       "setTagMissingNext": "Set-tag points to non-existent node \"{key}\".",
-      "unknownNodeType": "Unknown node type \"{type}\"."
+      "unknownNodeType": "Unknown node type \"{type}\".",
+      "catalogUnresolved": "Node \"{key}\": {placeholder} has no value. Check the flow's product and payment methods."
     },
     "automations": {
       "needsStep": "active automations need at least one step",
@@ -3086,5 +3122,38 @@
       "invalidPauseMinutes": "bot_pause_minutes must be a whole number between 0 and 43200.",
       "notConfigured": "Connect a WhatsApp number first."
     }
+  },
+  "Products": {
+    "title": "Products",
+    "description": "What you sell. Flows use these prices and names.",
+    "add": "Add product",
+    "edit": "Edit product",
+    "empty": "No products yet.",
+    "name": "Name",
+    "code": "Code",
+    "codeHint": "Lowercase letters, digits and _. Used in message variables.",
+    "price": "Price",
+    "currency": "Currency",
+    "kind": "Type",
+    "readyMade": "Ready-made",
+    "personalized": "Personalized",
+    "details": "Description",
+    "active": "Active",
+    "inactive": "Inactive",
+    "delivery": "Payment confirmation and delivery are manual.",
+    "linkedFlows": "Flows: {names}",
+    "noFlows": "No flow uses this product.",
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "deleteConfirm": "Delete this product and its own payment methods?",
+    "saved": "Product saved",
+    "deleted": "Product deleted",
+    "loadError": "Could not load products",
+    "saveError": "Could not save the product",
+    "duplicate": "That code is already used.",
+    "inUse": "A flow uses this product. Switch it to inactive instead.",
+    "invalid": "Check the name, code and price.",
+    "readOnly": "Only admins can change products."
   }
 }

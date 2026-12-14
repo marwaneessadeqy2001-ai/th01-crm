@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { supabaseAdmin } from '@/lib/flows/admin-client'
 import { validateFlowForActivation } from '@/lib/flows/validate'
+import { validationCatalog } from '@/lib/commerce/catalog'
 import { MAX_FLOW_TIMEOUT_HOURS } from '@/lib/flows/types'
 import { getT } from '@/lib/i18n/translate'
 
@@ -80,6 +81,8 @@ interface PutBody {
   trigger_config?: Record<string, unknown>
   entry_node_id?: string | null
   fallback_policy?: Record<string, unknown>
+  /** Product the flow sells; null unlinks it. */
+  product_id?: string | null
   nodes?: Array<{
     node_key: string
     node_type: string
@@ -128,6 +131,20 @@ export async function PUT(
 
   const admin = supabaseAdmin()
 
+  // The same-account foreign key also guards this; checking first gives
+  // a clear error instead of a failed save.
+  if (body.product_id) {
+    const { data: product } = await admin
+      .from('products')
+      .select('id')
+      .eq('id', body.product_id)
+      .eq('account_id', accountId)
+      .maybeSingle()
+    if (!product) {
+      return NextResponse.json({ error: t('common.notFound') }, { status: 404 })
+    }
+  }
+
   const activeBlockers = await validateIfActive(admin, accountId, id, body)
   if (activeBlockers) {
     return NextResponse.json(
@@ -147,6 +164,7 @@ export async function PUT(
     flowPatch.entry_node_id = body.entry_node_id
   if (body.fallback_policy !== undefined)
     flowPatch.fallback_policy = body.fallback_policy
+  if (body.product_id !== undefined) flowPatch.product_id = body.product_id || null
 
   if (body.nodes !== undefined) {
     const { error: graphErr } = await guard.supabase.rpc('replace_flow_graph', {
@@ -213,7 +231,7 @@ async function validateIfActive(
 ): Promise<ReturnType<typeof validateFlowForActivation> | null> {
   const { data: current } = await admin
     .from('flows')
-    .select('name, status, trigger_type, trigger_config, entry_node_id')
+    .select('*')
     .eq('id', flowId)
     .eq('account_id', accountId)
     .maybeSingle()
@@ -239,6 +257,12 @@ async function validateIfActive(
           : current.entry_node_id,
     },
     nodes,
+    await validationCatalog(
+      admin,
+      accountId,
+      body.product_id !== undefined ? body.product_id : current.product_id,
+      nodes,
+    ),
   )
   return issues.some((i) => i.severity === 'error') ? issues : null
 }

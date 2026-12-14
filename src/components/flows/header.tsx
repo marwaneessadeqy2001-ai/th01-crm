@@ -38,6 +38,7 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { FlowProductSelect } from "@/components/commerce/flow-product-select";
 import {
   useFlowEditor,
   type BuilderState,
@@ -159,6 +160,11 @@ export function EditorHeader() {
           </Button>
         </div>
       </div>
+
+      <FlowProductSelect
+        value={state.product_id}
+        onChange={(product_id) => setState((s) => ({ ...s, product_id }))}
+      />
 
       {/* ---- description note (subtle, inline-editable) ---- */}
       <input

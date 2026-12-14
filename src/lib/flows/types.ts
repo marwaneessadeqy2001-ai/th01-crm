@@ -18,6 +18,8 @@
  * references in JSONB.
  */
 
+import type { Catalog, PaymentMethod, Product, Quote } from "@/lib/commerce/variables";
+
 // ============================================================
 // Node configs (discriminated union by node_type)
 // ============================================================
@@ -238,6 +240,8 @@ export type FlowTriggerConfig =
 
 export interface FlowRow {
   id: string;
+  /** Product the flow sells (migration 075). */
+  product_id?: string | null;
   /** Account tenancy (NOT NULL post-017). The engine looks up active
    *  flows for inbound dispatch using this field. */
   account_id: string;
@@ -289,6 +293,10 @@ export interface FlowRunRow {
   transition_seq: number;
   last_prompt_message_id: string | null;
   vars: Record<string, unknown>;
+  /** Price quoted when the run started (migration 075). */
+  quote?: Quote | null;
+  /** Set by the runner, never stored: what placeholders resolve against. */
+  commerce?: RunCommerce;
   reprompt_count: number;
   started_at: string;
   last_advanced_at: string;
@@ -372,6 +380,14 @@ export interface FlowContext {
   /** Active flows (oldest first) plus the active run's flow. */
   flows: FlowRow[];
   nodes: FlowNodeRow[];
+  /** Absent before migration 075. */
+  products?: Product[];
+  payment_methods?: PaymentMethod[];
+}
+
+export interface RunCommerce {
+  productId: string | null;
+  catalog: () => Promise<Catalog>;
 }
 
 export interface DispatchInboundResult {

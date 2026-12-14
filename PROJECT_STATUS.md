@@ -16,6 +16,21 @@ Goal: replace Garean (300 MAD/month) with 0 MAD setup and ≤ 50 MAD/month hosti
 
 ---
 
+## Phase 5.1: product catalog (development only, not deployed)
+Approved design: catalog plus orders on `deals`. `TH01_CRM_AI_AGENT_SPEC.md` is the official AI specification (private, gitignored, kept on the owner's PC).
+
+**Built:** migration `075` (`products`, `payment_methods`, `flows.product_id`, `flow_runs.quote`; catalog returned by `flow_context`), one placeholder resolver for flows and automations (`src/lib/commerce/variables.ts`, fails closed), Products page, Settings → Payment methods, product selector in the flow builder. Orders, follow-ups and AI are not built.
+
+**Dev database:** at `075`. Both imported drafts now use the catalog (`scripts/convert-flows-to-catalog.mjs` + `scripts/catalog.th01.json`); they remain drafts. Currency MAD.
+
+**Verified:** 2137 tests, typecheck, build; 24/24 button paths send identical payloads before and after conversion (Meta intercepted) with the same database request count (8 before the send, 15 total); median / P95 to send, known contact: keyword 567/987 → 536/600 ms, tap 574/1747 → 577/705 ms (dev PC, noisy); 25 access checks and the flow save/activation routes on dev.
+
+**Screens checked** in headless Chrome at 1280, 375 and 320 px with fictional Arabic data. Fixed: missing section label, code overlapping the price, dialogs taller than a small phone, product picker off screen, and account digit groups shown reversed in the payment preview. The app has no Arabic interface locale, so only Arabic content was checked, not a mirrored layout.
+
+**Not verified:** no handset test. Existing issues seen and left: the flow trigger menus are cut off at 320 px; the flow editor's header reads "Dashboard"; the inbox bubble was not checked for the same digit reordering.
+
+---
+
 ## Development milestone: imported sales flows (2026-12-14, not deployed)
 
 Built and tested on the development database and the Meta test number only. Production is unchanged.

@@ -24,11 +24,30 @@
  */
 
 import { MAX_FLOW_TIMEOUT_HOURS } from "./types";
+import {
+  CatalogVariableError,
+  hasCatalogRefs,
+  maskCatalogRefs,
+  renderDeep,
+  UNRENDERED_KEYS,
+  type Catalog,
+} from "@/lib/commerce/variables";
 import { INTERACTIVE_LIMITS } from "@/lib/whatsapp/interactive-limits";
 import { getT } from "@/lib/i18n/translate";
 import { AUTO_ADVANCING_NODE_TYPES, MAX_AUTO_ADVANCING_CHAIN } from "./types";
 
 const t = getT("Validation.flows");
+
+function maskDeep<T>(value: T): T {
+  if (typeof value === "string") return maskCatalogRefs(value) as T;
+  if (Array.isArray(value)) return value.map(maskDeep) as T;
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, maskDeep(v)]),
+    ) as T;
+  }
+  return value;
+}
 
 export interface ValidationIssue {
   severity: "error" | "warning";
@@ -53,9 +72,16 @@ interface NodeInput {
   config: Record<string, unknown>;
 }
 
+/** What placeholders resolve against when a flow is checked. */
+export interface ValidationCatalog {
+  catalog: Catalog;
+  productId: string | null;
+}
+
 export function validateFlowForActivation(
   flow: FlowInput,
   nodes: NodeInput[],
+  commerce?: ValidationCatalog,
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
 
@@ -115,9 +141,38 @@ export function validateFlowForActivation(
     seen.add(n.node_key);
   }
 
-  // Per-node rules (Meta limits + dead-end + edge resolution).
+  // Per-node rules (Meta limits + dead-end + edge resolution), checked
+  // against the text the customer will actually receive.
   for (const n of nodes) {
-    issues.push(...validateNode(n, keys));
+    let checked = n;
+    if (hasCatalogRefs(n.config)) {
+      if (commerce) {
+        try {
+          checked = {
+            ...n,
+            config: renderDeep(
+              n.config,
+              { ...commerce, catalogOnly: true },
+              UNRENDERED_KEYS,
+            ),
+          };
+        } catch (err) {
+          if (!(err instanceof CatalogVariableError)) throw err;
+          issues.push({
+            severity: "error",
+            scope: "node",
+            node_key: n.node_key,
+            message: t("catalogUnresolved", {
+              key: n.node_key,
+              placeholder: err.placeholder,
+            }),
+          });
+        }
+      }
+      // No catalog (builder, or an unresolved value already reported).
+      if (checked === n) checked = { ...n, config: maskDeep(n.config) };
+    }
+    issues.push(...validateNode(checked, keys));
     const wait = n.config.reply_wait_minutes;
     if (
       wait !== undefined &&

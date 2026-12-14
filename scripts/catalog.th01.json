@@ -1,0 +1,28 @@
+{
+  "currency": "MAD",
+  "paymentLabels": {
+    "cih": "CIH Bank",
+    "attijari": "Attijariwafa Bank",
+    "bmce": "BMCE Bank",
+    "cashplus": "Cash Plus",
+    "autre_bank": "Autre banque"
+  },
+  "products": [
+    {
+      "code": "mihani",
+      "name": "MIHANI — حزمة الامتحان المهني",
+      "price": 99,
+      "kind": "ready_made",
+      "flow": "MIHANI 99 (Garean import)",
+      "paymentNodes": { "n7": "cih", "n8": "attijari", "n10": "autre_bank", "n11": "cashplus", "n12": "bmce" }
+    },
+    {
+      "code": "eps_primaire",
+      "name": "EPS PRIMAIRE — Pack EPS primaire",
+      "price": 70,
+      "kind": "personalized",
+      "flow": "EPS PRIMAIRE 70 (Garean import)",
+      "paymentNodes": { "n7": "cih", "n8": "attijari", "n10": "autre_bank", "n11": "cashplus", "n12": "bmce" }
+    }
+  ]
+}

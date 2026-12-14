@@ -41,7 +41,8 @@
     "defaultAvatar": "Avatar",
     "menuProfile": "Perfil",
     "menuSettings": "Configuración",
-    "menuSignOut": "Cerrar sesión"
+    "menuSignOut": "Cerrar sesión",
+    "products": "Productos"
   },
   "Header": {
     "dashboard": "Panel",
@@ -58,7 +59,8 @@
     "defaultAvatar": "Avatar",
     "menuProfile": "Perfil",
     "menuSettings": "Configuración",
-    "menuSignOut": "Cerrar sesión"
+    "menuSignOut": "Cerrar sesión",
+    "products": "Productos"
   },
   "ModeToggle": {
     "switchMode": "Cambiar al modo {mode}"
@@ -1656,6 +1658,11 @@
       "save": "Guardar",
       "descriptionPlaceholder": "Agrega una breve descripción (interna; los clientes no la ven)",
       "descriptionLabel": "Descripción del flujo"
+    },
+    "product": {
+      "label": "Producto",
+      "none": "Sin producto",
+      "hint": "Variables del mensaje: {price} · {name} · {payment}"
     }
   },
   "Settings": {
@@ -2051,6 +2058,7 @@
       "fields": "Campos y etiquetas",
       "deals": "Negocios y moneda",
       "inbox": "Bandeja de entrada",
+      "payment-methods": "Métodos de pago",
       "members": "Miembros del equipo",
       "api": "Claves de API"
     },
@@ -2336,6 +2344,33 @@
       "textPlaceholder": "El texto del mensaje que se insertará",
       "cancel": "Cancelar",
       "save": "Guardar"
+    },
+    "paymentMethods": {
+      "title": "Métodos de pago",
+      "description": "Instrucciones que se envían a los clientes. Compartidas por todos los productos salvo que se asignen a uno.",
+      "add": "Añadir método",
+      "edit": "Editar método",
+      "empty": "Todavía no hay métodos de pago.",
+      "label": "Nombre",
+      "code": "Código",
+      "codeHint": "Se usa en los mensajes como {example}.",
+      "instructions": "Instrucciones enviadas al cliente",
+      "product": "Se aplica a",
+      "shared": "Todos los productos",
+      "position": "Orden",
+      "active": "Activo",
+      "inactive": "Inactivo",
+      "save": "Guardar",
+      "cancel": "Cancelar",
+      "delete": "Eliminar",
+      "deleteConfirm": "¿Eliminar este método? Los mensajes que lo usan se detendrán y pasarán a una persona.",
+      "saved": "Método de pago guardado",
+      "deleted": "Método de pago eliminado",
+      "loadError": "No se pudieron cargar los métodos de pago",
+      "saveError": "No se pudo guardar el método de pago",
+      "duplicate": "Ese código ya se usa para este producto.",
+      "invalid": "Revisa el nombre, el código y las instrucciones.",
+      "readOnly": "Solo los administradores pueden cambiar los métodos de pago."
     }
   },
   "SignupPage": {
@@ -2776,7 +2811,8 @@
       "setTagNeedsTag": "El nodo Etiquetar contacto necesita una etiqueta para aplicar.",
       "setTagNeedsNext": "El nodo Etiquetar contacto debe apuntar a un nodo siguiente.",
       "setTagMissingNext": "El nodo Etiquetar contacto apunta a un nodo inexistente: \"{key}\".",
-      "unknownNodeType": "Tipo de nodo desconocido: \"{type}\"."
+      "unknownNodeType": "Tipo de nodo desconocido: \"{type}\".",
+      "catalogUnresolved": "Nodo \"{key}\": {placeholder} no tiene valor. Revisa el producto del flujo y los métodos de pago."
     },
     "automations": {
       "needsStep": "las automatizaciones activas necesitan al menos un paso",
@@ -3086,5 +3122,38 @@
       "invalidPauseMinutes": "bot_pause_minutes debe ser un número entero entre 0 y 43200.",
       "notConfigured": "Conecta primero un número de WhatsApp."
     }
+  },
+  "Products": {
+    "title": "Productos",
+    "description": "Lo que vendes. Los flujos usan estos precios y nombres.",
+    "add": "Añadir producto",
+    "edit": "Editar producto",
+    "empty": "Todavía no hay productos.",
+    "name": "Nombre",
+    "code": "Código",
+    "codeHint": "Minúsculas, dígitos y _. Se usa en las variables de mensaje.",
+    "price": "Precio",
+    "currency": "Moneda",
+    "kind": "Tipo",
+    "readyMade": "Listo",
+    "personalized": "Personalizado",
+    "details": "Descripción",
+    "active": "Activo",
+    "inactive": "Inactivo",
+    "delivery": "La confirmación del pago y la entrega son manuales.",
+    "linkedFlows": "Flujos: {names}",
+    "noFlows": "Ningún flujo usa este producto.",
+    "save": "Guardar",
+    "cancel": "Cancelar",
+    "delete": "Eliminar",
+    "deleteConfirm": "¿Eliminar este producto y sus métodos de pago propios?",
+    "saved": "Producto guardado",
+    "deleted": "Producto eliminado",
+    "loadError": "No se pudieron cargar los productos",
+    "saveError": "No se pudo guardar el producto",
+    "duplicate": "Ese código ya se usa.",
+    "inUse": "Un flujo usa este producto. Desactívalo en su lugar.",
+    "invalid": "Revisa el nombre, el código y el precio.",
+    "readOnly": "Solo los administradores pueden cambiar productos."
   }
 }

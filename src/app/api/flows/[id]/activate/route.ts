@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { supabaseAdmin } from '@/lib/flows/admin-client'
 import { validateFlowForActivation } from '@/lib/flows/validate'
+import { validationCatalog } from '@/lib/commerce/catalog'
 import { getT } from '@/lib/i18n/translate'
 
 const t = getT('Api')
@@ -75,7 +76,7 @@ export async function POST(
     const [{ data: flow }, { data: nodes }] = await Promise.all([
       admin
         .from('flows')
-        .select('name, trigger_type, trigger_config, entry_node_id')
+        .select('*')
         .eq('id', id)
         .eq('account_id', accountId)
         .maybeSingle(),
@@ -99,6 +100,12 @@ export async function POST(
         node_type: string
         config: Record<string, unknown>
       }>,
+      await validationCatalog(
+        admin,
+        accountId,
+        (flow as { product_id?: string | null }).product_id,
+        nodes,
+      ),
     )
     const blockers = issues.filter((i) => i.severity === 'error')
     if (blockers.length > 0) {

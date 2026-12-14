@@ -48,3 +48,6 @@ supabase/.temp/
 # Local secrets (also covered by .env*): production env backup, dev DB/login
 .env.production.backup
 .env.dev.secrets
+
+# Private planning documents: never publish (the repository is public).
+TH01_CRM_AI_AGENT_SPEC.md
