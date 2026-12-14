@@ -12,6 +12,7 @@ import {
   loadAccountMetaCredentials,
 } from '@/lib/flows/meta-send'
 import { sendTypingIndicator } from '@/lib/whatsapp/meta-api'
+import { withOutboundContext } from '@/lib/whatsapp/outbound-guard'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
 
 interface DispatchArgs {
@@ -213,14 +214,16 @@ export async function dispatchInboundToAiReply(
     }
     if (claimed !== true) return
 
-    await engineSendText({
-      accountId,
-      userId: configOwnerUserId,
-      conversationId,
-      contactId,
-      text,
-      aiGenerated: true,
-    })
+    await withOutboundContext({ origin: 'ai', conversationId }, () =>
+      engineSendText({
+        accountId,
+        userId: configOwnerUserId,
+        conversationId,
+        contactId,
+        text,
+        aiGenerated: true,
+      }),
+    )
   } catch (err) {
     console.error('[ai auto-reply] dispatch failed:', err)
   }
@@ -257,11 +260,13 @@ async function showTypingIndicator(
       db,
       accountId,
     )
-    await sendTypingIndicator({
-      phoneNumberId,
-      accessToken,
-      messageId: inboundMessageId,
-    })
+    await withOutboundContext({ origin: 'ai' }, () =>
+      sendTypingIndicator({
+        phoneNumberId,
+        accessToken,
+        messageId: inboundMessageId,
+      }),
+    )
   } catch (err) {
     console.warn('[ai auto-reply] typing indicator failed (continuing):', err)
   }

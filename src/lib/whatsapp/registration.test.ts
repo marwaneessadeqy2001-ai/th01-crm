@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  CoexistenceProtectionError,
   getSubscribedApps,
   registerPhoneNumber,
   subscribeWabaToApp,
@@ -36,7 +37,10 @@ describe('registerPhoneNumber', () => {
       pin: '123456',
     });
     expect(result).toEqual({ success: true, alreadyRegistered: false });
-    const [url, init] = fetchMock.mock.calls[0];
+    const [checkUrl, checkInit] = fetchMock.mock.calls[0];
+    expect(checkUrl).toContain('/PNID_123?fields=is_on_biz_app');
+    expect(checkInit.method ?? 'GET').toBe('GET');
+    const [url, init] = fetchMock.mock.calls[1];
     expect(url).toContain('/PNID_123/register');
     expect(init.method).toBe('POST');
     expect(init.headers.Authorization).toBe('Bearer tok');
@@ -51,7 +55,7 @@ describe('registerPhoneNumber', () => {
     // returns 400 + "Phone number is already registered" when the
     // number was previously registered to THIS app. From the user's
     // POV that's the desired outcome, surface it as success.
-    fetchMock.mockResolvedValueOnce(
+    fetchMock.mockResolvedValueOnce(okResponse({ is_on_biz_app: false })).mockResolvedValueOnce(
       errorResponse(400, {
         error: {
           message: 'Phone number is already registered to this app.',
@@ -68,7 +72,7 @@ describe('registerPhoneNumber', () => {
   });
 
   it("surfaces Meta's PIN-required error verbatim so the UI can show it", async () => {
-    fetchMock.mockResolvedValueOnce(
+    fetchMock.mockResolvedValueOnce(okResponse({ is_on_biz_app: false })).mockResolvedValueOnce(
       errorResponse(400, {
         error: {
           message:
@@ -87,7 +91,7 @@ describe('registerPhoneNumber', () => {
   });
 
   it('surfaces generic Meta errors as throw', async () => {
-    fetchMock.mockResolvedValueOnce(
+    fetchMock.mockResolvedValueOnce(okResponse({ is_on_biz_app: false })).mockResolvedValueOnce(
       errorResponse(500, {
         error: { message: 'Internal Meta error' },
       }),
@@ -99,6 +103,24 @@ describe('registerPhoneNumber', () => {
         pin: '123456',
       }),
     ).rejects.toThrow(/Internal Meta error/);
+  });
+
+  it('refuses to /register a number shared with the WhatsApp Business app (Coexistence)', async () => {
+    fetchMock.mockResolvedValueOnce(okResponse({ is_on_biz_app: true, platform_type: 'CLOUD_API' }));
+    await expect(
+      registerPhoneNumber({ phoneNumberId: 'PNID_COEX', accessToken: 'tok', pin: '123456' }),
+    ).rejects.toBeInstanceOf(CoexistenceProtectionError);
+    // Only the read-only status GET ran; no POST /register.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).not.toContain('/register');
+  });
+
+  it('fails closed: does not /register when the Coexistence status cannot be read', async () => {
+    fetchMock.mockResolvedValueOnce(errorResponse(500, { error: { message: 'status unavailable' } }));
+    await expect(
+      registerPhoneNumber({ phoneNumberId: 'P', accessToken: 't', pin: '123456' }),
+    ).rejects.toThrow(/status unavailable/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -113,20 +135,44 @@ describe('subscribeWabaToApp', () => {
   });
 
   it('POSTs to /{waba_id}/subscribed_apps with bearer token', async () => {
+    fetchMock.mockResolvedValueOnce(okResponse({ data: [{ id: 'P1', is_on_biz_app: false }] }));
     await subscribeWabaToApp({ wabaId: 'WABA_1', accessToken: 'tok' });
-    const [url, init] = fetchMock.mock.calls[0];
+    expect(fetchMock.mock.calls[0][0]).toContain('/WABA_1/phone_numbers?fields=id,is_on_biz_app');
+    const [url, init] = fetchMock.mock.calls[1];
     expect(url).toContain('/WABA_1/subscribed_apps');
     expect(init.method).toBe('POST');
     expect(init.headers.Authorization).toBe('Bearer tok');
   });
 
   it('throws on non-OK', async () => {
-    fetchMock.mockResolvedValueOnce(
+    fetchMock.mockResolvedValueOnce(okResponse({ data: [] })).mockResolvedValueOnce(
       errorResponse(403, { error: { message: 'Insufficient permissions' } }),
     );
     await expect(
       subscribeWabaToApp({ wabaId: 'WABA_1', accessToken: 'tok' }),
     ).rejects.toThrow(/Insufficient permissions/);
+  });
+
+  it('refuses to subscribe a WABA whose number is on the WhatsApp Business app', async () => {
+    fetchMock.mockResolvedValueOnce(
+      okResponse({ data: [{ id: 'P1', is_on_biz_app: false }, { id: 'P2', is_on_biz_app: true }] }),
+    );
+    await expect(
+      subscribeWabaToApp({ wabaId: 'WABA_COEX', accessToken: 'tok' }),
+    ).rejects.toBeInstanceOf(CoexistenceProtectionError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).not.toContain('subscribed_apps');
+  });
+
+  it('subscribes a Coexistence WABA only when explicitly allow-listed', async () => {
+    vi.stubEnv('COEXISTENCE_ALLOW_SUBSCRIBE_WABA_IDS', 'OTHER, WABA_COEX');
+    try {
+      await subscribeWabaToApp({ wabaId: 'WABA_COEX', accessToken: 'tok' });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls[0][0]).toContain('/WABA_COEX/subscribed_apps');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

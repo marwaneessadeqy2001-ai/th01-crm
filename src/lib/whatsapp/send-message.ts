@@ -36,6 +36,7 @@ import {
 } from '@/lib/whatsapp/interactive';
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
+import { isOutboundBlockedError } from '@/lib/whatsapp/outbound-guard';
 import {
   phoneVariants,
   isRecipientNotAllowedError,
@@ -442,6 +443,15 @@ export async function sendMessageToConversation(
 
     if (lastError) throw lastError;
   } catch (err) {
+    // Blocked by the outbound guard (kill switch, shadow mode, 24-hour
+    // window, bot pause, loop breaker): nothing reached Meta.
+    if (isOutboundBlockedError(err)) {
+      throw new SendMessageError(
+        `outbound_blocked:${err.reason}`,
+        err.message,
+        409
+      );
+    }
     const message =
       err instanceof Error ? err.message : 'Unknown Meta API error';
     console.error('[send-message] Meta send failed for all variants:', message);

@@ -51,6 +51,7 @@ import {
 import { deleteAccountMedia } from "@/lib/storage/upload-media";
 import { TemplatePicker } from "./template-picker";
 import { AiThreadBanner } from "./ai-thread-banner";
+import { BotPauseBanner } from "./bot-pause-banner";
 import { buildReplyPreview } from "./reply-quote";
 import {
   renderTemplateBody,
@@ -1278,6 +1279,13 @@ export function MessageThread({
           </div>
         )}
       </div>
+
+      {/* Human takeover — bots silent until bot_paused_until. */}
+      <BotPauseBanner
+        conversationId={conversation.id}
+        pausedUntil={conversation.bot_paused_until}
+        lastHumanReplySource={conversation.last_human_reply_source}
+      />
 
       {/* AI auto-reply banner — take over an active bot, or resume it
           after a handoff. Renders nothing unless the account has

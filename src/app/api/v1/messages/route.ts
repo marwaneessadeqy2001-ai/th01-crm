@@ -41,6 +41,7 @@ import {
   validateSendMessageParams,
   SendMessageError,
 } from '@/lib/whatsapp/send-message';
+import { withOutboundContext } from '@/lib/whatsapp/outbound-guard';
 import type { InteractiveMessagePayload } from '@/lib/whatsapp/interactive';
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver';
 
@@ -117,7 +118,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = await sendMessageToConversation(
+    const result = await withOutboundContext({ origin: 'api', conversationId: resolved.conversationId }, () => sendMessageToConversation(
       ctx.supabase,
       ctx.accountId,
       {
@@ -137,7 +138,7 @@ export async function POST(request: Request) {
             ? body.reply_to_message_id
             : null,
       }
-    );
+    ));
 
     return ok(
       {

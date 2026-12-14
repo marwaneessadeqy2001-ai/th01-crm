@@ -15,6 +15,9 @@ import { getT } from '@/lib/i18n/translate'
 import { resolveMetaMediaLink } from '@/lib/storage/media-access'
 import { isMediaHeaderKind } from './media-header-types'
 import { isMetaMediaId, parseMetaMediaUrl } from './meta-media-url'
+import { INTERACTIVE_LIMITS } from './interactive-limits'
+import { enforceOutboundPolicy } from './outbound-guard'
+export { OutboundBlockedError, isOutboundBlockedError } from './outbound-guard'
 
 const ti = getT('Validation.interactive')
 
@@ -275,10 +278,55 @@ export interface RegisterPhoneNumberResult {
  *   * No 2FA enabled       → "Two-factor authentication is not on..."
  *   * Number on other app  → "Number is registered to another app..."
  */
+/**
+ * Thrown when an operation must never run against a WhatsApp Business app
+ * number that is also on Cloud API ("Coexistence"): /register would re-own
+ * the number and break the phone app's partner connection.
+ */
+export class CoexistenceProtectionError extends Error {
+  readonly code = 'coexistence_protected'
+  constructor(message: string) {
+    super(message)
+    this.name = 'CoexistenceProtectionError'
+  }
+}
+
+export interface CoexistenceStatus {
+  /** Meta `is_on_biz_app`: the number is also used in the WhatsApp Business app. */
+  isOnBizApp: boolean
+  platformType: string | null
+}
+
+/** Read-only: is this phone number shared with the WhatsApp Business app? */
+export async function getCoexistenceStatus(args: {
+  phoneNumberId: string
+  accessToken: string
+}): Promise<CoexistenceStatus> {
+  const { phoneNumberId, accessToken } = args
+  const response = await fetch(
+    `${META_API_BASE}/${phoneNumberId}?fields=is_on_biz_app,platform_type`,
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+  )
+  if (!response.ok) {
+    await throwMetaError(response, `Meta API error: ${response.status}`)
+  }
+  const data = (await response.json()) as { is_on_biz_app?: boolean; platform_type?: string }
+  return { isOnBizApp: data.is_on_biz_app === true, platformType: data.platform_type ?? null }
+}
+
 export async function registerPhoneNumber(
   args: RegisterPhoneNumberArgs
 ): Promise<RegisterPhoneNumberResult> {
   const { phoneNumberId, accessToken, pin } = args
+  // Coexistence protection: never /register a number that is also on the
+  // WhatsApp Business app. Fails closed — if the status cannot be read,
+  // registration is not attempted.
+  const coexistence = await getCoexistenceStatus({ phoneNumberId, accessToken })
+  if (coexistence.isOnBizApp) {
+    throw new CoexistenceProtectionError(
+      'This number is also used in the WhatsApp Business app (Coexistence). Registration is blocked to protect the phone app connection.',
+    )
+  }
   const url = `${META_API_BASE}/${phoneNumberId}/register`
   const response = await fetch(url, {
     method: 'POST',
@@ -317,6 +365,29 @@ export async function subscribeWabaToApp(
   args: SubscribeWabaToAppArgs
 ): Promise<void> {
   const { wabaId, accessToken } = args
+  // Coexistence protection: subscribing this app to a WABA whose number is
+  // shared with the WhatsApp Business app requires a deliberate opt-in:
+  // env COEXISTENCE_ALLOW_SUBSCRIBE_WABA_IDS must list the WABA id.
+  const allowList = (process.env.COEXISTENCE_ALLOW_SUBSCRIBE_WABA_IDS ?? '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean)
+  if (!allowList.includes(wabaId)) {
+    const numbersRes = await fetch(
+      `${META_API_BASE}/${wabaId}/phone_numbers?fields=id,is_on_biz_app`,
+      { headers: { Authorization: `Bearer ${accessToken}` } },
+    )
+    if (!numbersRes.ok) {
+      await throwMetaError(numbersRes, `Meta API error: ${numbersRes.status}`)
+    }
+    const numbers =
+      ((await numbersRes.json()) as { data?: { is_on_biz_app?: boolean }[] }).data ?? []
+    if (numbers.some((n) => n.is_on_biz_app === true)) {
+      throw new CoexistenceProtectionError(
+        'This WhatsApp account has a number shared with the WhatsApp Business app (Coexistence). Subscribing this app is blocked until it is explicitly allowed.',
+      )
+    }
+  }
   const url = `${META_API_BASE}/${wabaId}/subscribed_apps`
   const response = await fetch(url, {
     method: 'POST',
@@ -433,6 +504,10 @@ async function postToMessagesEndpoint(
   accessToken: string,
   body: Record<string, unknown>,
 ): Promise<Response> {
+  // Outbound safety gate (kill switch, shadow mode, bot pause, 24-hour
+  // window, loop breaker). Throws OutboundBlockedError: nothing reaches
+  // Meta when it does. See outbound-guard.ts.
+  const enforced = await enforceOutboundPolicy({ phoneNumberId, body })
   const url = `${META_API_BASE}/${phoneNumberId}/messages`
   const response = await fetch(url, {
     method: 'POST',
@@ -445,6 +520,7 @@ async function postToMessagesEndpoint(
   if (!response.ok) {
     await throwMetaError(response, `Meta API error: ${response.status}`)
   }
+  await enforced.recordSent()
   return response
 }
 
@@ -967,17 +1043,7 @@ export async function sendTypingIndicator(
  *   https://developers.facebook.com/docs/whatsapp/cloud-api/messages/interactive-reply-buttons-messages
  *   https://developers.facebook.com/docs/whatsapp/cloud-api/messages/interactive-list-messages
  */
-export const INTERACTIVE_LIMITS = {
-  maxButtons: 3,
-  buttonTitleMaxLength: 20,
-  maxListSections: 10,
-  maxListRowsTotal: 10,
-  listRowTitleMaxLength: 24,
-  listRowDescriptionMaxLength: 72,
-  bodyMaxLength: 1024,
-  footerMaxLength: 60,
-  headerTextMaxLength: 60,
-} as const
+export { INTERACTIVE_LIMITS }
 
 export interface InteractiveButton {
   /** Stable id sent back in the webhook when tapped (≤ 256 chars). */

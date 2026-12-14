@@ -17,6 +17,7 @@ import {
 } from '@/lib/whatsapp/engine-send'
 import { supabaseAdmin } from './admin-client'
 import { getT } from '@/lib/i18n/translate'
+import { withOutboundContext } from '@/lib/whatsapp/outbound-guard'
 
 const t = getT('LibErrors')
 
@@ -53,8 +54,23 @@ interface EngineSendTargetArgs {
   contactId: string
 }
 
+/**
+ * Every Flow send is tagged origin 'flow' for the outbound guard (bot
+ * pause, loop breaker). An outer context (e.g. AI auto-reply, automation)
+ * keeps its own origin.
+ */
+function engineSendBase(
+  args: EngineSendTargetArgs,
+  send: Parameters<typeof engineSendBaseInner>[1],
+  message: Parameters<typeof engineSendBaseInner>[2],
+): Promise<{ whatsapp_message_id: string }> {
+  return withOutboundContext({ origin: 'flow', conversationId: args.conversationId }, () =>
+    engineSendBaseInner(args, send, message),
+  )
+}
+
 /** Resolve recipient → load credentials → send with phone variants → persist. */
-async function engineSendBase(
+async function engineSendBaseInner(
   args: EngineSendTargetArgs,
   send: (
     creds: { phoneNumberId: string; accessToken: string },

@@ -181,6 +181,10 @@ export interface Conversation {
   last_message_at?: string;
   unread_count: number;
   last_inbound_at?: string | null;
+  /** Human takeover (migration 071): flows / automations / AI stay silent until then. */
+  bot_paused_until?: string | null;
+  last_human_reply_at?: string | null;
+  last_human_reply_source?: 'crm' | 'business_app' | null;
   last_reply_at?: string | null;
   closed_at?: string | null;
   created_at: string;
@@ -275,6 +279,8 @@ export interface Message {
    * badge in the inbox. Migration 033.
    */
   ai_generated?: boolean;
+  /** 'business_app' = sent from the WhatsApp Business app on the phone (Coexistence echo). */
+  source?: 'cloud_api' | 'business_app';
   /**
    * Meta's reason for a failed send, from the `failed` status webhook's
    * `errors[0]` (code / title / error_data.details). Only set when
@@ -316,6 +322,10 @@ export interface WhatsAppConfig {
   subscribed_apps_at?: string;
   /** Last error from /register; cleared on success. */
   last_registration_error?: string;
+  /** Messaging safety (migration 071). */
+  outbound_mode?: 'live' | 'shadow';
+  is_coexistence?: boolean;
+  bot_pause_minutes?: number;
   /**
    * When true (the default), the inbound webhook copies received media
    * into the `chat-media` bucket so attachments outlive Meta's ~30-day

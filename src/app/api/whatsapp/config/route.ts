@@ -7,6 +7,7 @@ import {
   toErrorResponse,
 } from '@/lib/auth/account'
 import {
+  getCoexistenceStatus,
   getSubscribedApps,
   listWabaPhoneNumbers,
   registerPhoneNumber,
@@ -359,7 +360,7 @@ export async function POST(request: Request) {
     // rather than null it out.
     const { data: existing } = await supabase
       .from('whatsapp_config')
-      .select('id, registered_at, phone_number_id, verify_token')
+      .select('id, registered_at, phone_number_id, verify_token, is_coexistence')
       .eq('account_id', accountId)
       .maybeSingle()
 
@@ -403,7 +404,28 @@ export async function POST(request: Request) {
     // is not a failure, just an incomplete-but-valid save.
     let registrationSkipped = false
 
-    const needsRegistration = !sameNumber || (typeof pin === 'string' && pin.length > 0)
+    // Coexistence (number shared with the WhatsApp Business app): read the
+    // status (GET only, best-effort). Such a number is already on Cloud
+    // API through Meta's onboarding and must NEVER be /registered — that
+    // would break the phone app's connection. registerPhoneNumber() also
+    // refuses on its own (fails closed); this check just avoids the error
+    // path and records the flag.
+    let isCoexistence = existing?.is_coexistence === true
+    try {
+      const status = await getCoexistenceStatus({
+        phoneNumberId: phone_number_id,
+        accessToken: access_token,
+      })
+      isCoexistence = status.isOnBizApp
+    } catch (err) {
+      console.warn('Coexistence status read failed (kept previous flag):', err instanceof Error ? err.message : err)
+    }
+
+    const needsRegistration =
+      !isCoexistence && (!sameNumber || (typeof pin === 'string' && pin.length > 0))
+    if (isCoexistence) {
+      registeredAt = existing?.registered_at ?? new Date().toISOString()
+    }
     if (needsRegistration) {
       if (!pin) {
         // No PIN provided. Meta TEST numbers (Developer Console) are
@@ -425,6 +447,12 @@ export async function POST(request: Request) {
           })
           registeredAt = new Date().toISOString()
         } catch (err) {
+          if (err instanceof Error && err.name === 'CoexistenceProtectionError') {
+            // The guard inside registerPhoneNumber saw is_on_biz_app.
+            // Not a failure: record the number as a Coexistence number.
+            isCoexistence = true
+            registeredAt = existing?.registered_at ?? new Date().toISOString()
+          } else {
           const explained = explainMetaError(err, 'register', metaCtx)
           registrationError = explained.summary
           registrationMeta = metaErrorPayload(explained)
@@ -433,6 +461,7 @@ export async function POST(request: Request) {
           // user can retry without re-entering everything. The UI
           // surfaces `last_registration_error` so they see WHY it's
           // not actually live yet.
+          }
         }
       }
     }
@@ -457,6 +486,18 @@ export async function POST(request: Request) {
         })
         subscribedAppsAt = new Date().toISOString()
       } catch (err) {
+        if (err instanceof Error && err.name === 'CoexistenceProtectionError') {
+          // Subscribing our app to a WABA whose number is on the WhatsApp
+          // Business app is a deliberate, owner-approved step (allow-list
+          // env COEXISTENCE_ALLOW_SUBSCRIBE_WABA_IDS). Nothing was saved.
+          return NextResponse.json(
+            {
+              error: t('whatsappConfig.coexistenceSubscribeBlocked'),
+              code: 'coexistence_protected',
+            },
+            { status: 409 }
+          )
+        }
         return metaFailure(err, 'subscribe_waba', metaCtx)
       }
     }
@@ -474,6 +515,10 @@ export async function POST(request: Request) {
       registered_at: registrationError ? null : registeredAt,
       subscribed_apps_at: subscribedAppsAt ?? null,
       last_registration_error: registrationError,
+      is_coexistence: isCoexistence,
+      // A number newly detected as Coexistence starts in shadow mode: no
+      // outbound message leaves the CRM until an admin switches it to live.
+      ...(isCoexistence && existing?.is_coexistence !== true ? { outbound_mode: 'shadow' } : {}),
       updated_at: new Date().toISOString(),
     }
 

@@ -37,6 +37,14 @@ import {
   isTemplateWebhookField,
 } from '@/lib/whatsapp/template-webhook'
 import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
+import {
+  isCoexistenceField,
+  parseMessageEchoes,
+  summarizeCoexistenceEvent,
+  type MessageEcho,
+} from '@/lib/whatsapp/coexistence-webhook'
+import { applyHumanTakeover } from '@/lib/whatsapp/human-takeover'
+import { isBotPaused } from '@/lib/whatsapp/outbound-guard'
 
 // The `after()` callback in POST runs within this route's max duration.
 // Inbound processing can fan out to per-media Meta verification calls, so
@@ -350,6 +358,21 @@ async function processWebhook(
           },
           supabaseAdmin(),
         )
+        continue
+      }
+
+      // WhatsApp Coexistence (number shared with the WhatsApp Business
+      // app). Echoes of messages the business sent from the phone are
+      // mirrored into the inbox as human replies and NEVER dispatched to
+      // flows / automations / AI. The other Coexistence fields are logged.
+      if (isCoexistenceField(change.field)) {
+        if (change.field === 'smb_message_echoes') {
+          await processMessageEchoChange(change.value as unknown, signer)
+        } else {
+          const summary = summarizeCoexistenceEvent(change.field, change.value as unknown)
+          if (change.field === 'account_update') console.warn(`[webhook] coexistence ${summary}`)
+          else console.info(`[webhook] coexistence ${summary} (not processed)`)
+        }
         continue
       }
 
@@ -833,6 +856,22 @@ async function processMessage(
   // trigger installed in migration 003).
   await flagBroadcastReplyIfAny(accountId, contactRecord.id)
 
+  // Human takeover: while a person (CRM inbox or WhatsApp Business app)
+  // owns this conversation, the message is stored and shown but no flow,
+  // automation or AI runs. The outbound guard also blocks automated sends
+  // (e.g. a scheduled follow-up) during the pause.
+  if (isBotPaused(await loadBotPausedUntil(conversation.id), Date.now())) {
+    console.info('[webhook] bots paused (human takeover); skipping flows/automations/AI for', conversation.id)
+    await dispatchWebhookEvent(supabaseAdmin(), accountId, 'message.received', {
+      conversation_id: conversation.id,
+      contact_id: contactRecord.id,
+      whatsapp_message_id: message.id,
+      content_type: contentType,
+      text: contentText,
+    })
+    return
+  }
+
   // ============================================================
   // Flow runner dispatch.
   //
@@ -983,6 +1022,137 @@ async function processMessage(
     content_type: contentType,
     text: contentText,
   })
+}
+
+/**
+ * Read a conversation's bot pause. A failed read returns null (not paused)
+ * so inbound processing keeps working; the outbound guard re-checks the
+ * pause and blocks any automated send while a human owns the conversation.
+ */
+async function loadBotPausedUntil(conversationId: string): Promise<string | null> {
+  try {
+    const { data, error } = await supabaseAdmin()
+      .from('conversations')
+      .select('bot_paused_until')
+      .eq('id', conversationId)
+      .maybeSingle()
+    if (error) return null
+    return (data as { bot_paused_until?: string | null } | null)?.bot_paused_until ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * `smb_message_echoes`: messages the business sent from the WhatsApp
+ * Business app. Resolve the account the same way as inbound messages
+ * (phone_number_id + signing app), then mirror each echo.
+ */
+async function processMessageEchoChange(value: unknown, signer: WebhookSigner) {
+  const phoneNumberId = (value as { metadata?: { phone_number_id?: string } } | null)?.metadata
+    ?.phone_number_id
+  if (!phoneNumberId) return
+  const { data: configRows, error } = await supabaseAdmin()
+    .from('whatsapp_config')
+    .select('*')
+    .eq('phone_number_id', phoneNumberId)
+  if (error || !configRows || configRows.length !== 1) {
+    console.error('[webhook] echo: no unique whatsapp_config for phone_number_id', phoneNumberId)
+    return
+  }
+  const config = configRows[0]
+  if (!(await isSignedByAccountApp(supabaseAdmin(), config, signer))) return
+  const accessToken = decrypt(config.access_token)
+  for (const echo of parseMessageEchoes(value)) {
+    await processMessageEcho(echo, config.account_id, config.user_id, accessToken, config.mirror_inbound_media !== false)
+  }
+}
+
+/**
+ * Mirror one phone-sent message into the conversation as an agent message
+ * (source 'business_app') and start a human takeover. Idempotent on
+ * (conversation_id, message_id): a replayed echo — or an echo of a message
+ * the CRM itself sent through the API — inserts nothing and changes
+ * nothing. Never dispatches to flows / automations / AI.
+ */
+async function processMessageEcho(
+  echo: MessageEcho,
+  accountId: string,
+  configOwnerUserId: string,
+  accessToken: string,
+  mirrorMedia: boolean
+) {
+  const identity = resolveInboundIdentity(
+    { from: echo.to ?? undefined, from_user_id: echo.toUserId ?? undefined } as WhatsAppMessage,
+    undefined
+  )
+  if (!hasUsableIdentity(identity)) {
+    console.error('[webhook] echo carries no customer phone or BSUID; skipping:', echo.id)
+    return
+  }
+  const contactOutcome = await findOrCreateContact(accountId, configOwnerUserId, identity)
+  if (!contactOutcome) return
+  const contactId = contactOutcome.contact.id
+  const convResult = await findOrCreateConversation(accountId, configOwnerUserId, contactId)
+  if (!convResult) return
+  const conversation = convResult.conversation
+
+  const asMessage = { ...echo.raw, from: echo.to ?? '', id: echo.id, timestamp: echo.timestamp, type: echo.type } as unknown as WhatsAppMessage
+  const { contentText, mediaUrl, mediaType } = await parseMessageContent(
+    asMessage,
+    accessToken,
+    mirrorMedia ? { accountId } : null
+  )
+  const ALLOWED = new Set(['text', 'image', 'document', 'audio', 'video', 'location', 'template', 'interactive'])
+  const contentType = ALLOWED.has(echo.type) ? echo.type : echo.type === 'sticker' ? 'image' : 'text'
+  const sentAt = metaTimestampToIso(echo.timestamp) ?? new Date().toISOString()
+
+  const { data: inserted, error: insertErr } = await supabaseAdmin()
+    .from('messages')
+    .upsert(
+      {
+        conversation_id: conversation.id,
+        sender_type: 'agent',
+        content_type: contentType,
+        content_text: contentText,
+        media_url: mediaUrl,
+        media_type: mediaType,
+        message_id: echo.id,
+        status: 'sent',
+        source: 'business_app',
+        created_at: sentAt,
+      },
+      { onConflict: 'conversation_id,message_id', ignoreDuplicates: true }
+    )
+    .select('id')
+  if (insertErr) {
+    console.error('[webhook] echo insert failed:', insertErr.message)
+    return
+  }
+  if (!inserted || inserted.length === 0) {
+    console.info('[webhook] duplicate echo ignored (already stored):', echo.id)
+    return
+  }
+
+  await supabaseAdmin()
+    .from('conversations')
+    .update({
+      last_message_text: contentText || `[${echo.type}]`,
+      last_message_at: sentAt,
+      last_reply_at: sentAt,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', conversation.id)
+    .eq('account_id', accountId)
+
+  const { pausedUntil } = await applyHumanTakeover({
+    db: supabaseAdmin(),
+    accountId,
+    conversationId: conversation.id,
+    contactId,
+    source: 'business_app',
+  })
+  console.info('[webhook] phone-sent message mirrored; bots paused until', pausedUntil ?? 'not paused')
 }
 
 async function parseMessageContent(

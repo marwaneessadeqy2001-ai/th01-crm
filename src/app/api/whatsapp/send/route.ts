@@ -12,6 +12,9 @@ import {
   SendMessageError,
 } from '@/lib/whatsapp/send-message'
 import { isUniqueViolation } from '@/lib/contacts/dedupe'
+import { withOutboundContext } from '@/lib/whatsapp/outbound-guard'
+import { applyHumanTakeover } from '@/lib/whatsapp/human-takeover'
+import { supabaseAdmin } from '@/lib/flows/admin-client'
 import { getT } from '@/lib/i18n/translate'
 
 const t = getT('Api')
@@ -157,20 +160,43 @@ export async function POST(request: Request) {
     // `SendMessageError` carries a machine code + HTTP status; the
     // dashboard maps it to the internal `{ error }` shape.
     try {
-      const result = await sendMessageToConversation(supabase, accountId, {
-        conversationId,
-        messageType: message_type,
-        contentText: content_text,
-        mediaUrl: media_url,
-        filename,
-        templateName: template_name,
-        templateLanguage: template_language,
-        templateParams: template_params,
-        templateMessageParams: template_message_params,
-        interactivePayload: interactive_payload,
-        replyToMessageId: reply_to_message_id,
-        senderId: userId,
-      })
+      const sendConversationId = conversationId
+      const result = await withOutboundContext(
+        { origin: 'human', conversationId: sendConversationId },
+        () =>
+          sendMessageToConversation(supabase, accountId, {
+            conversationId: sendConversationId,
+            messageType: message_type,
+            contentText: content_text,
+            mediaUrl: media_url,
+            filename,
+            templateName: template_name,
+            templateLanguage: template_language,
+            templateParams: template_params,
+            templateMessageParams: template_message_params,
+            interactivePayload: interactive_payload,
+            replyToMessageId: reply_to_message_id,
+            senderId: userId,
+          }),
+      )
+
+      // Human takeover: an agent replying pauses flows, automations and AI
+      // on this conversation for the configured time. Best-effort.
+      const { data: convRow } = await supabase
+        .from('conversations')
+        .select('contact_id')
+        .eq('id', sendConversationId)
+        .eq('account_id', accountId)
+        .maybeSingle()
+      if (convRow?.contact_id) {
+        await applyHumanTakeover({
+          db: supabaseAdmin(),
+          accountId,
+          conversationId: sendConversationId,
+          contactId: convRow.contact_id,
+          source: 'crm',
+        })
+      }
 
       return NextResponse.json({
         success: true,
@@ -181,7 +207,7 @@ export async function POST(request: Request) {
     } catch (err) {
       if (err instanceof SendMessageError) {
         return NextResponse.json(
-          { error: err.message },
+          { error: err.message, code: err.code },
           { status: err.status }
         )
       }

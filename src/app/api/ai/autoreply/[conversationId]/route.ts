@@ -84,6 +84,9 @@ export async function POST(request: Request, { params }: Params) {
       // a human choosing to re-engage the assistant.
       update.ai_reply_count = 0
       update.ai_handoff_summary = null
+      // Also lift a human-takeover pause (migration 071), otherwise the
+      // pause would keep the bot silent and "Resume AI" would do nothing.
+      update.bot_paused_until = null
     }
 
     const { error: upErr } = await supabase

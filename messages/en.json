@@ -459,7 +459,9 @@
       "downloadFailed": "Couldn't download the attachment",
       "viewImage": "View image",
       "expandVideo": "Expand video",
-      "imageAlt": "Shared image"
+      "imageAlt": "Shared image",
+      "phoneBadge": "Phone",
+      "phoneBadgeTitle": "Sent from the WhatsApp Business app on the phone"
     },
     "mediaViewer": {
       "counter": "{index} of {total}",
@@ -556,6 +558,15 @@
       "resumed": "AI resumed.",
       "updateError": "Couldn’t update the AI assistant.",
       "networkError": "Couldn’t reach the server."
+    },
+    "botPause": {
+      "title": "Bots paused until {time}",
+      "reasonPhone": "A reply was sent from the WhatsApp Business app; flows, automations and AI stay silent.",
+      "reasonCrm": "An agent replied; flows, automations and AI stay silent.",
+      "resume": "Resume bots",
+      "resumed": "Bots resumed for this conversation",
+      "updateError": "Couldn't update the bot pause",
+      "networkError": "Network error. Try again."
     }
   },
   "PhoneCountrySelect": {
@@ -2005,7 +2016,21 @@
       "phoneNumberIdNotNumeric": "Phone Number ID must contain only digits. Copy the numeric id from Meta → WhatsApp → API Setup, not the phone number itself.",
       "wabaIdNotNumeric": "WhatsApp Business Account ID must contain only digits. Copy it from Meta → WhatsApp → API Setup.",
       "wabaSubscribed": "The WhatsApp Business Account is subscribed to this app — inbound webhooks can be delivered.",
-      "wabaNotSubscribed": "The WhatsApp Business Account is not subscribed to this app, so Meta will not deliver inbound webhooks. Re-enter the access token and save again to subscribe it."
+      "wabaNotSubscribed": "The WhatsApp Business Account is not subscribed to this app, so Meta will not deliver inbound webhooks. Re-enter the access token and save again to subscribe it.",
+      "safety": {
+        "title": "Messaging safety",
+        "desc": "Control what the CRM may send from this number.",
+        "killSwitchOn": "The server-wide outbound kill switch is ON: no message can be sent from the CRM.",
+        "coexistenceNote": "This number is also used in the WhatsApp Business app (Coexistence). Messages sent from the phone appear in the inbox and pause the bots.",
+        "shadowMode": "Shadow mode",
+        "shadowModeDesc": "Receive and record conversations, but never send anything to WhatsApp. Blocked sends are logged.",
+        "shadowModeOnWarning": "Shadow mode is on: nothing is sent from the CRM (inbox, automations, flows, AI, broadcasts).",
+        "pauseMinutes": "Bot pause after a human reply (minutes)",
+        "pauseMinutesDesc": "After a reply from the inbox or the phone, flows, automations and AI stay silent on that conversation for this long. 0 = no pause.",
+        "savePause": "Save",
+        "saved": "Messaging safety updated",
+        "saveError": "Couldn't update messaging safety"
+      }
     },
     "sections": {
       "overview": "Overview",
@@ -2993,7 +3018,8 @@
       "phoneCheckFailed": "Phone metadata check failed: {message}",
       "wabaNoApps": "WABA has no subscribed apps. Re-save the configuration to subscribe.",
       "wabaCheckFailed": "WABA subscription check failed: {message}",
-      "noWabaId": "No WABA ID on file — webhooks can't be wired without it. Add it in the form and re-save."
+      "noWabaId": "No WABA ID on file — webhooks can't be wired without it. Add it in the form and re-save.",
+      "coexistenceSubscribeBlocked": "This WhatsApp account has a number that is also used in the WhatsApp Business app (Coexistence). Connecting it is blocked until an administrator explicitly allows it on the server."
     },
     "media": {
       "idRequired": "Media ID is required",
@@ -3040,6 +3066,16 @@
       "submitFailed": "Failed to submit template.",
       "metaApiStatus": "Meta API error: {status}",
       "syncFailed": "Failed to sync templates"
+    },
+    "botPause": {
+      "invalidAction": "action must be \"pause\" or \"resume\".",
+      "invalidMinutes": "minutes must be a whole number between 1 and 43200."
+    },
+    "safety": {
+      "invalidBody": "Provide outbound_mode and/or bot_pause_minutes.",
+      "invalidMode": "outbound_mode must be \"live\" or \"shadow\".",
+      "invalidPauseMinutes": "bot_pause_minutes must be a whole number between 0 and 43200.",
+      "notConfigured": "Connect a WhatsApp number first."
     }
   }
 }

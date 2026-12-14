@@ -118,6 +118,7 @@ const meta = vi.hoisted(() => ({
   registerPhoneNumber: vi.fn(async () => ({ success: true })),
   subscribeWabaToApp: vi.fn(async () => ({ success: true })),
   getSubscribedApps: vi.fn(async () => []),
+  getCoexistenceStatus: vi.fn(async () => ({ isOnBizApp: false, platformType: 'CLOUD_API' })),
 }))
 vi.mock('@/lib/whatsapp/meta-api', () => meta)
 
@@ -146,7 +147,8 @@ function metaCallCount() {
     meta.listWabaPhoneNumbers.mock.calls.length +
     meta.registerPhoneNumber.mock.calls.length +
     meta.subscribeWabaToApp.mock.calls.length +
-    meta.getSubscribedApps.mock.calls.length
+    meta.getSubscribedApps.mock.calls.length +
+    meta.getCoexistenceStatus.mock.calls.length
   )
 }
 
@@ -265,6 +267,66 @@ describe('POST /api/whatsapp/config registration state', () => {
     expect(body).toMatchObject({ success: true, registered: true, registration_skipped: false })
     expect(meta.registerPhoneNumber).not.toHaveBeenCalled()
     expect(configUpdates[0]).toMatchObject({ registered_at: REGISTERED_AT })
+  })
+})
+
+describe('POST /api/whatsapp/config Coexistence protection', () => {
+  function coexistenceError() {
+    const err = new Error('number is on the WhatsApp Business app')
+    err.name = 'CoexistenceProtectionError'
+    return err
+  }
+
+  it('never /registers a number shared with the WhatsApp Business app and starts it in shadow mode', async () => {
+    meta.getCoexistenceStatus.mockResolvedValueOnce({ isOnBizApp: true, platformType: 'CLOUD_API' })
+
+    const res = await saveConfig()
+    const body = await res.json()
+
+    expect(res.status).toBe(200)
+    expect(body).toMatchObject({ success: true, saved: true, registered: true })
+    expect(meta.registerPhoneNumber).not.toHaveBeenCalled()
+    expect(configInserts[0]).toMatchObject({ is_coexistence: true, outbound_mode: 'shadow' })
+  })
+
+  it('keeps the existing outbound mode when the number was already known as Coexistence', async () => {
+    storedConfig = { ...STORED_CONFIG, registered_at: '2026-01-01T00:00:00.000Z', is_coexistence: true } as never
+    meta.getCoexistenceStatus.mockResolvedValueOnce({ isOnBizApp: true, platformType: 'CLOUD_API' })
+
+    const res = await saveConfig()
+
+    expect(res.status).toBe(200)
+    expect(meta.registerPhoneNumber).not.toHaveBeenCalled()
+    expect(configUpdates[0]).toMatchObject({ is_coexistence: true })
+    expect(configUpdates[0]).not.toHaveProperty('outbound_mode')
+  })
+
+  it('treats the guard inside registerPhoneNumber as Coexistence, not as a failure', async () => {
+    meta.getCoexistenceStatus.mockRejectedValueOnce(new Error('status read failed'))
+    meta.registerPhoneNumber.mockRejectedValueOnce(coexistenceError())
+
+    const res = await saveConfig()
+    const body = await res.json()
+
+    expect(res.status).toBe(200)
+    expect(body).toMatchObject({ success: true, registered: true })
+    expect(configInserts[0]).toMatchObject({
+      is_coexistence: true,
+      outbound_mode: 'shadow',
+      last_registration_error: null,
+    })
+  })
+
+  it('answers 409 and saves nothing when subscribing the WABA is blocked', async () => {
+    meta.subscribeWabaToApp.mockRejectedValueOnce(coexistenceError())
+
+    const res = await saveConfig()
+    const body = await res.json()
+
+    expect(res.status).toBe(409)
+    expect(body).toMatchObject({ code: 'coexistence_protected' })
+    expect(configInserts).toHaveLength(0)
+    expect(configUpdates).toHaveLength(0)
   })
 })
 

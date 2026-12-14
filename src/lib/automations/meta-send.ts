@@ -17,6 +17,7 @@ import {
 } from '@/lib/whatsapp/template-body'
 import { supabaseAdmin } from './admin-client'
 import { getT } from '@/lib/i18n/translate'
+import { withOutboundContext } from '@/lib/whatsapp/outbound-guard'
 
 const t = getT('LibErrors')
 
@@ -56,13 +57,17 @@ interface SendTemplateArgs {
 }
 
 export async function engineSendText(args: SendTextArgs): Promise<{ whatsapp_message_id: string }> {
-  return sendViaMeta({ ...args, kind: 'text' })
+  return withOutboundContext({ origin: 'automation', conversationId: args.conversationId }, () =>
+    sendViaMeta({ ...args, kind: 'text' }),
+  )
 }
 
 export async function engineSendTemplate(
   args: SendTemplateArgs,
 ): Promise<{ whatsapp_message_id: string }> {
-  return sendViaMeta({ ...args, kind: 'template' })
+  return withOutboundContext({ origin: 'automation', conversationId: args.conversationId }, () =>
+    sendViaMeta({ ...args, kind: 'template' }),
+  )
 }
 
 interface SendInteractiveArgs {
@@ -85,6 +90,14 @@ interface SendInteractiveArgs {
  * implementation rather than a second hand-rolled copy that could drift.
  */
 export async function engineSendInteractive(
+  args: SendInteractiveArgs,
+): Promise<{ whatsapp_message_id: string }> {
+  return withOutboundContext({ origin: 'automation', conversationId: args.conversationId }, () =>
+    engineSendInteractiveInner(args),
+  )
+}
+
+async function engineSendInteractiveInner(
   args: SendInteractiveArgs,
 ): Promise<{ whatsapp_message_id: string }> {
   const { payload, accountId, userId, conversationId, contactId } = args

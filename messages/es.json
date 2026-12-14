@@ -459,7 +459,9 @@
       "downloadFailed": "No se pudo descargar el adjunto",
       "viewImage": "Ver imagen",
       "expandVideo": "Ampliar video",
-      "imageAlt": "Imagen compartida"
+      "imageAlt": "Imagen compartida",
+      "phoneBadge": "Teléfono",
+      "phoneBadgeTitle": "Enviado desde la app WhatsApp Business en el teléfono"
     },
     "mediaViewer": {
       "counter": "{index} de {total}",
@@ -556,6 +558,15 @@
       "resumed": "IA reanudada.",
       "updateError": "No se pudo actualizar el asistente de IA.",
       "networkError": "No se pudo conectar con el servidor."
+    },
+    "botPause": {
+      "title": "Bots en pausa hasta las {time}",
+      "reasonPhone": "Se respondió desde la app WhatsApp Business; los flujos, automatizaciones e IA no responden.",
+      "reasonCrm": "Un agente respondió; los flujos, automatizaciones e IA no responden.",
+      "resume": "Reanudar bots",
+      "resumed": "Bots reanudados en esta conversación",
+      "updateError": "No se pudo actualizar la pausa de bots",
+      "networkError": "Error de red. Inténtalo de nuevo."
     }
   },
   "PhoneCountrySelect": {
@@ -2005,7 +2016,21 @@
       "phoneNumberIdNotNumeric": "El Phone Number ID debe contener solo dígitos. Copia el id numérico desde Meta → WhatsApp → Configuración de la API, no el número de teléfono en sí.",
       "wabaIdNotNumeric": "El ID de la cuenta de WhatsApp Business debe contener solo dígitos. Cópialo desde Meta → WhatsApp → Configuración de la API.",
       "wabaSubscribed": "La cuenta de WhatsApp Business está suscrita a esta app: los webhooks entrantes pueden entregarse.",
-      "wabaNotSubscribed": "La cuenta de WhatsApp Business no está suscrita a esta app, así que Meta no entregará webhooks entrantes. Vuelve a ingresar el token de acceso y guarda de nuevo para suscribirla."
+      "wabaNotSubscribed": "La cuenta de WhatsApp Business no está suscrita a esta app, así que Meta no entregará webhooks entrantes. Vuelve a ingresar el token de acceso y guarda de nuevo para suscribirla.",
+      "safety": {
+        "title": "Seguridad de mensajes",
+        "desc": "Controla lo que el CRM puede enviar desde este número.",
+        "killSwitchOn": "El bloqueo global de envíos del servidor está ACTIVADO: el CRM no puede enviar ningún mensaje.",
+        "coexistenceNote": "Este número también se usa en la app WhatsApp Business (Coexistencia). Los mensajes enviados desde el teléfono aparecen en la bandeja y pausan los bots.",
+        "shadowMode": "Modo sombra",
+        "shadowModeDesc": "Recibe y registra las conversaciones, pero nunca envía nada a WhatsApp. Los envíos bloqueados se registran.",
+        "shadowModeOnWarning": "El modo sombra está activado: el CRM no envía nada (bandeja, automatizaciones, flujos, IA, difusiones).",
+        "pauseMinutes": "Pausa de bots tras una respuesta humana (minutos)",
+        "pauseMinutesDesc": "Tras una respuesta desde la bandeja o el teléfono, los flujos, automatizaciones e IA no responden en esa conversación durante este tiempo. 0 = sin pausa.",
+        "savePause": "Guardar",
+        "saved": "Seguridad de mensajes actualizada",
+        "saveError": "No se pudo actualizar la seguridad de mensajes"
+      }
     },
     "sections": {
       "overview": "Resumen",
@@ -2993,7 +3018,8 @@
       "phoneCheckFailed": "Falló la verificación de los datos del número: {message}",
       "wabaNoApps": "La WABA no tiene apps suscritas. Vuelve a guardar la configuración para suscribirla.",
       "wabaCheckFailed": "Falló la verificación de la suscripción de la WABA: {message}",
-      "noWabaId": "No hay ningún WABA ID registrado; los webhooks no se pueden conectar sin él. Agrégalo en el formulario y vuelve a guardar."
+      "noWabaId": "No hay ningún WABA ID registrado; los webhooks no se pueden conectar sin él. Agrégalo en el formulario y vuelve a guardar.",
+      "coexistenceSubscribeBlocked": "Esta cuenta de WhatsApp tiene un número que también se usa en la app WhatsApp Business (Coexistencia). La conexión está bloqueada hasta que un administrador la permita explícitamente en el servidor."
     },
     "media": {
       "idRequired": "El ID del archivo multimedia es obligatorio",
@@ -3040,6 +3066,16 @@
       "submitFailed": "Error al enviar la plantilla.",
       "metaApiStatus": "Error de la API de Meta: {status}",
       "syncFailed": "Error al sincronizar las plantillas"
+    },
+    "botPause": {
+      "invalidAction": "action debe ser \"pause\" o \"resume\".",
+      "invalidMinutes": "minutes debe ser un número entero entre 1 y 43200."
+    },
+    "safety": {
+      "invalidBody": "Indica outbound_mode y/o bot_pause_minutes.",
+      "invalidMode": "outbound_mode debe ser \"live\" o \"shadow\".",
+      "invalidPauseMinutes": "bot_pause_minutes debe ser un número entero entre 0 y 43200.",
+      "notConfigured": "Conecta primero un número de WhatsApp."
     }
   }
 }

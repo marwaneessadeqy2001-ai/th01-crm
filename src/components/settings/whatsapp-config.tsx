@@ -24,6 +24,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Switch } from '@/components/ui/switch';
 import { SettingsPanelHead } from './settings-panel-head';
+import { MessagingSafetyCard } from './messaging-safety-card';
 import {
   Accordion,
   AccordionItem,
@@ -915,6 +916,9 @@ export function WhatsAppConfig() {
             </CardContent>
           </Card>
         )}
+
+        {/* Shadow mode, bot pause after a human reply, kill-switch status. */}
+        {config && <MessagingSafetyCard canEdit={canEditSettings} />}
 
         {/* Action Buttons */}
         <div className="flex flex-wrap gap-3">
