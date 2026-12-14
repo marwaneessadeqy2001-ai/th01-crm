@@ -860,8 +860,17 @@ async function processMessage(
   // owns this conversation, the message is stored and shown but no flow,
   // automation or AI runs. The outbound guard also blocks automated sends
   // (e.g. a scheduled follow-up) during the pause.
-  if (isBotPaused(await loadBotPausedUntil(conversation.id), Date.now())) {
-    console.info('[webhook] bots paused (human takeover); skipping flows/automations/AI for', conversation.id)
+  // Shadow mode is receive-only: the message is stored and shown, but no
+  // flow, automation or AI runs (they would only mutate state, since every
+  // send is blocked by the outbound guard anyway).
+  const receiveOnly = await isReceiveOnly(accountId)
+  if (receiveOnly || isBotPaused(await loadBotPausedUntil(conversation.id), Date.now())) {
+    console.info(
+      receiveOnly
+        ? '[webhook] shadow mode (receive-only); skipping flows/automations/AI for'
+        : '[webhook] bots paused (human takeover); skipping flows/automations/AI for',
+      conversation.id
+    )
     await dispatchWebhookEvent(supabaseAdmin(), accountId, 'message.received', {
       conversation_id: conversation.id,
       contact_id: contactRecord.id,
@@ -1022,6 +1031,25 @@ async function processMessage(
     content_type: contentType,
     text: contentText,
   })
+}
+
+/**
+ * True when the account's number is in shadow mode (receive-only). A failed
+ * read returns false; the outbound guard still blocks every send in shadow
+ * mode and fails closed on its own.
+ */
+async function isReceiveOnly(accountId: string): Promise<boolean> {
+  try {
+    const { data, error } = await supabaseAdmin()
+      .from('whatsapp_config')
+      .select('outbound_mode')
+      .eq('account_id', accountId)
+      .maybeSingle()
+    if (error) return false
+    return (data as { outbound_mode?: string } | null)?.outbound_mode === 'shadow'
+  } catch {
+    return false
+  }
 }
 
 /**

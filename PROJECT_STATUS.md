@@ -217,6 +217,7 @@ Measured CPU on Cloudflare: webhook 3–6 ms; health 5–9 ms; login page 32–2
 
 ## 6. Next steps (in order)
 0. ~~Session 4 deployment~~ — done 2026-12-14. Next: owner's hands-on check with the test handset, then the commercial-number decision (see `NEXT_TASK.md`).
+0b. **Commercial receive-only test — prepared, awaiting approval** (2026-12-14): read-only checks show only Garean subscribed, our system user has no access to the commercial WABA, our app lacks the `smb_message_echoes` field. Shadow mode made receive-only (local commit, not deployed). Exact owner steps, test and rollback: `NEXT_TASK.md` §2.
 1. ~~Long-lived Meta System User token~~ — done in session 2; all WhatsApp tests pass.
 2. ~~Hosting~~ — done in session 3 (VPS). Remaining ops items: ~~confirm KVM access, then disable SSH password login~~ (done); copy backups off-site periodically; remove or deactivate test data before real use.
 3. Simplify and customize TH01 CRM (branding, Darija-first UI text, remove unused modules) without breaking WACRM features. Re-run `npm run typecheck` and `npm test` after each change.

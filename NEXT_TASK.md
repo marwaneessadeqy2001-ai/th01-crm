@@ -19,12 +19,69 @@ Not done by Claude (it would deliver real messages to the owner's phone):
 3. Settings → WhatsApp → **Messaging safety**: turn **Shadow mode** on, reply from the inbox → refused, nothing delivered → turn it off.
 4. Send `EPS` → the TEST flow answers (no pause active).
 
-## 2. Commercial number (separate decision — do NOT start without explicit owner approval)
-1. Owner decides the switch from Garean and approves subscribing our app to the commercial WABA (Garean stays connected until then).
-2. Add the WABA id to `COEXISTENCE_ALLOW_SUBSCRIBE_WABA_IDS` in `/etc/th01-crm/env`, restart `th01-crm`.
-3. Save the commercial number in Settings: the CRM detects Coexistence, never calls `/register`, and starts it in **shadow mode**.
-4. Observe in shadow mode for a few days: real phone echoes mirrored correctly (confirm the payload matches the parser), pause banner, zero outbound.
-5. Only then switch to Live, after re-checking automations / flows / AI for that number.
+## 2. Commercial number — controlled RECEIVE-ONLY test (prepared 2026-12-14, NOT started — needs owner approval)
+
+### Findings (read-only, GET only)
+| Check | Result |
+|---|---|
+| Apps subscribed to the commercial WABA | **Garean only**; our app is not subscribed |
+| Commercial number | `is_on_biz_app=true`, `CLOUD_API`, CONNECTED (Coexistence via Garean); WABA health BLOCKED for sending (no payment method / unverified business) — inbound is not affected |
+| Our system-user token on that WABA | **No assigned access**: 0 assigned WhatsApp accounts, management/messaging scopes list no target for it. Reads work only through the earlier partial grant. A subscribe POST would most likely fail with 403 until access is granted. |
+| Our app's webhook fields | `messages`, `account_update` and others; **missing `smb_message_echoes`** (also `history`, `smb_app_state_sync`) |
+| Code: shadow mode | Sends were blocked, but flows/automations still ran on inbound. **Fixed locally (not deployed):** shadow mode is now receive-only, i.e. no flow, automation or AI dispatch. Verified on dev. |
+| Code: Settings save | Detects Coexistence → never `/register` → **subscribes our app automatically only if the WABA id is in `COEXISTENCE_ALLOW_SUBSCRIBE_WABA_IDS`**, otherwise 409 and nothing is saved → saves the number in **shadow** mode. The subscribe POST is the only write to Meta. |
+| Code: one number per CRM workspace | `whatsapp_config` is UNIQUE per account; saving the commercial number in the current workspace would replace the test number |
+| Code: Reset configuration | Deletes the DB row only; it does **not** unsubscribe from Meta (rollback must do that explicitly) |
+
+### What Meta documents (official pages, 2026-12-14)
+- **Default delivery:** when no Conversation Routing is configured, "every responder connected to a WhatsApp account receives every inbound message." So, documented, subscribing our app does not take messages away from Garean. ([Conversation routing overview](https://developers.facebook.com/documentation/business-messaging/whatsapp/conversation-routing/overview/))
+- **Conversation Routing:**
+  - The business configures it, UI-only in Meta Business Suite; there is no public API.
+  - If it is configured, the thread owner gets `messages`, and other apps get only the `standby` field (`standby.messages`, `standby.message_echoes`), and only after the business grants standby visibility and the app subscribes to it.
+  - **Our webhook does not process `standby` yet.** ([get-started](https://developers.facebook.com/documentation/business-messaging/whatsapp/conversation-routing/get-started/), [standby webhook](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/standby/))
+- **Coexistence:**
+  - The WABA becomes a backward-compatible Messaging account.
+  - Echoes of phone-sent messages arrive as `smb_message_echoes`.
+  - Fixed 20 mps; groups, disappearing and view-once messages, broadcast lists and calls are unavailable.
+  - **Not documented:** whether a second app, not the onboarding partner, receives `messages` / `smb_message_echoes` for a Coexistence number. This is what the test must prove. ([Onboard Business app users](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users/))
+- **Multi-Solution Conversations:** closed beta, excludes WhatsApp Business app numbers. Not applicable. ([MSC](https://developers.facebook.com/documentation/business-messaging/whatsapp/solution-providers/multi-solution-conversations))
+- **WAME (account model):**
+  - Existing WABA IDs become Messaging account IDs.
+  - Apps "continue to subscribe" with that ID.
+  - No change needed for this test. `messaging_account_id` and new endpoints come in H1 2027.
+  ([Account model evolution](https://developers.facebook.com/documentation/business-messaging/whatsapp/account-model-evolution))
+
+### Exact changes required (in order; each needs approval)
+**A. Owner, in Meta (Claude cannot do these):**
+1. **Business Suite → Conversation Routing for the commercial number:** confirm it is **not configured**. Do not change it, because that would affect Garean. If it is configured, stop: our app would only get `standby` webhooks, which the CRM does not handle yet.
+2. **Business settings → System users → "TH01 CRM" → Assign assets → WhatsApp accounts:** grant the commercial account with the minimum permission that allows managing app subscriptions, "Manage" / full control. Meta does not document a narrower one. If the WABA's business differs from the app's business, share the account first.
+3. **App Dashboard → TH01 CRM → WhatsApp → Configuration → Webhook fields:** subscribe **`smb_message_echoes`** only. Leave `history` and `smb_app_state_sync` off to avoid importing past chats and contacts. This is app-wide: the test number also gets echoes, which is harmless.
+4. **Supabase → Authentication → Add user:** a separate CRM workspace for the commercial number, e.g. `commercial@…`. This keeps the test number, the TEST flow/automations and customer data apart. Alternative: replace the test number in the current workspace (not recommended).
+
+**B. Claude, after approval:**
+5. Push and deploy the receive-only commit (VPS redeploy; no migration).
+6. Run a fresh backup and copy it to the PC.
+7. `/etc/th01-crm/env`: add `WHATSAPP_OUTBOUND_KILL_SWITCH=on` and `COEXISTENCE_ALLOW_SUBSCRIBE_WABA_IDS=<commercial WABA id>`, then `sudo systemctl restart th01-crm`. Verify `kill_switch: true` in Settings.
+8. In the new workspace, Settings → WhatsApp:
+   - Enter the commercial phone number id, WABA id and the system-user token. Leave the **PIN empty**.
+   - Save → expect "Coexistence", **no `/register`**, our app subscribed, **Shadow mode ON**.
+   - Then switch **Keep inbound attachments** off, so customer media is not copied during the test.
+   - The only Meta write in this step is `POST /{waba}/subscribed_apps` (our app only).
+9. GET `subscribed_apps` → expect **Garean + TH01 CRM**.
+
+**C. Test (owner + Claude):**
+10. From a personal phone, write to the commercial number. It must appear in Garean, on the Business app **and** in the CRM.
+11. Reply from the Business app. The echo must appear in the CRM with the "Phone" badge (undocumented for a second app, so this is the key result).
+12. Check: no outbound request (journal shows no Meta `/messages` call; kill switch), no flow runs or automation logs in the new workspace, Garean unchanged.
+
+### Rollback (reversible, about 5 min)
+1. Unsubscribe **our app only**: `DELETE /{commercial-waba}/subscribed_apps` with our token. Garean's subscription is separate and untouched. Verify with GET: Garean only.
+2. In the commercial workspace: Settings → Reset configuration (DB row only).
+3. Delete the test data, i.e. that workspace's contacts, conversations and messages, or the whole workspace user. Backups made during the test keep it until rotation; delete those archives if required.
+4. `/etc/th01-crm/env`: remove `COEXISTENCE_ALLOW_SUBSCRIBE_WABA_IDS`. Keep or remove the kill switch, then restart.
+5. Optional, owner: remove the `smb_message_echoes` field and revoke the system user's access to the commercial WABA.
+
+No `/register`, deregistration, migration, routing change or Garean change happens at any step.
 
 ## Operations reference
 - **Rollback code:** `sudo ln -sfn /opt/th01-crm/releases/40d629d /opt/th01-crm/current && sudo systemctl restart th01-crm` (migrations 071/072 are additive and can stay).
@@ -34,7 +91,8 @@ Not done by Claude (it would deliver real messages to the owner's phone):
 - **Redeploy:** `deploy/vps/README.md` → "Redeploy a new version". Apply new migrations before switching the release.
 
 ## Remaining issues (not blocking)
-- Phone echo payload only verified with simulated data (step 2.4).
+- Phone echo payload only verified with simulated data (step 2, C.11).
+- `standby` webhook (Conversation Routing) not handled.
 - `history` / `smb_app_state_sync` / `account_update` are logged, not processed.
 - No retention job for `outbound_audit`.
 - Backups are on the VPS + one manual PC copy; no automatic off-site copy.
