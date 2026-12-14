@@ -11,7 +11,8 @@ _Updated 2026-12-14. Session 4 (Coexistence safety layer) is **deployed**: VPS r
 | **Global kill switch** | **ON** since 2026-12-14 16:57 UTC (`WHATSAPP_OUTBOUND_KILL_SWITCH=on` in `/etc/th01-crm/env`; previous env saved as `env.bak-pre-killswitch`). Nothing can be sent from the CRM, test number included. |
 | Dev Supabase (`th01-crm-dev`) | Migrations 001–072, test number, used by the local `.env.local` |
 | Backup before the deploy | `/var/backups/th01-crm/daily/th01-crm-2026-12-14-16-32.tar.gz` + PC copy in `%USERPROFILE%\th01-crm-backups\` |
-| Commercial WABA / Garean | **Untouched** |
+| Commercial WABA | **Connected receive-only since 2026-12-14 17:10 UTC**: our app subscribed alongside Garean, separate workspace, shadow mode, media copying off, kill switch ON. Inbound + phone echoes verified. |
+| Garean | Untouched, still subscribed |
 
 ## 1. Owner check with the test handset (recommended next, ~10 min)
 Not done by Claude (it would deliver real messages to the owner's phone):
@@ -20,7 +21,7 @@ Not done by Claude (it would deliver real messages to the owner's phone):
 3. Settings → WhatsApp → **Messaging safety**: turn **Shadow mode** on, reply from the inbox → refused, nothing delivered → turn it off.
 4. Send `EPS` → the TEST flow answers (no pause active).
 
-## 2. Commercial number — controlled RECEIVE-ONLY test (prepared 2026-12-14, NOT started — needs owner approval)
+## 2. Commercial number — controlled RECEIVE-ONLY test (STARTED 2026-12-14 17:10 UTC, owner-approved; steps 1–11 done)
 
 ### Findings (read-only, GET only)
 | Check | Result |
