@@ -7,8 +7,8 @@ _Updated 2026-12-14. Session 4 (Coexistence safety layer) is **deployed**: VPS r
 |---|---|
 | GitHub `th01/setup-fixes` | Pushed (includes `2263a29`, `f6b3c5e`) |
 | Prod Supabase | Migrations 001–072; test number `live`, not Coexistence, bot pause 720 min |
-| VPS (`crm.th01taalim.online`) | `current` → `releases/7cd04f8` (receive-only shadow mode); previous `f6b3c5e`, `40d629d` kept |
-| **Global kill switch** | **ON** since 2026-12-14 16:57 UTC (`WHATSAPP_OUTBOUND_KILL_SWITCH=on` in `/etc/th01-crm/env`; previous env saved as `env.bak-pre-killswitch`). Nothing can be sent from the CRM, test number included. |
+| VPS (`crm.th01taalim.online`) | `current` → `releases/fc986d0`; previous `7cd04f8`, `f6b3c5e`, `40d629d` kept |
+| **Global kill switch** | **ON** (restored 2026-12-14 17:52 UTC after the live test). `WHATSAPP_OUTBOUND_ALLOWED_RECIPIENTS` = owner test number (kept as second layer). |
 | Dev Supabase (`th01-crm-dev`) | Migrations 001–072, test number, used by the local `.env.local` |
 | Backup before the deploy | `/var/backups/th01-crm/daily/th01-crm-2026-12-14-16-32.tar.gz` + PC copy in `%USERPROFILE%\th01-crm-backups\` |
 | Commercial WABA | **Connected receive-only since 2026-12-14 17:10 UTC**: our app subscribed alongside Garean, separate workspace, shadow mode, media copying off, kill switch ON. Inbound + phone echoes verified. |
@@ -85,7 +85,7 @@ Not done by Claude (it would deliver real messages to the owner's phone):
 
 No `/register`, deregistration, migration, routing change or Garean change happens at any step.
 
-## 3. Commercial number — controlled LIVE messaging test (prepared 2026-12-14, NOT started — needs owner approval)
+## 3. Commercial number — controlled LIVE messaging test (PASSED and CLOSED 2026-12-14)
 
 ### What is ready
 - **Server recipient allowlist** (`WHATSAPP_OUTBOUND_ALLOWED_RECIPIENTS`, comma-separated international numbers):
@@ -118,6 +118,26 @@ No `/register`, deregistration, migration, routing change or Garean change happe
 | T5 | Resume bots; `TH01TEST` → PDF button, then **within 1 min** reply from the Business app | Takeover: bots paused, flow stopped, scheduled follow-up **never** arrives |
 | T6 | Send `TH01TEST` during the pause | Stored, no automated reply |
 | T7 | Throughout | No message to any other contact; `outbound_audit` rows all go to the test number; Garean silent for the test contact |
+
+### Result — LIVE TEST PASSED and CLOSED (2026-12-14, 17:39–17:52 UTC, owner-approved)
+- Release `fc986d0` deployed (backup `th01-crm-2026-12-14-17-37` clean). Allowlist = owner's personal test number only (in `/etc/th01-crm/env`, not in the repo).
+- Pre-checks with the kill switch off, fictional numbers: commercial customer stays receive-only; a flow reply to a non-allowlisted number was blocked (`recipient_not_allowed`). 5/5.
+- Owner phone, from the watcher and audit log:
+
+| Test | Evidence |
+|---|---|
+| T1 keyword | flow text + buttons sent (`sent:flow`) |
+| T2 PDF button | document + second buttons sent; tag applied, follow-up scheduled |
+| T3 automation reply | `sent:automation:text` about 2 min after the tag (cron runs every minute) |
+| T4 CRM manual message | `sent:human:text`; bots paused (source crm); flow run → `paused_by_agent`; owner confirmed it appeared in the Business app |
+| T5 phone takeover | echo mirrored; bots paused (business_app); active run → `paused_by_agent` |
+| T6 keyword during pause | stored, no reply (journal: pause skip) |
+| Isolation | **0** sends to any other recipient (allowed 0 / blocked 0); 2 receive-only skips; Garean untouched |
+
+- **Not exercised live:** T5's second PDF tap scheduled no new follow-up, because the contact already had the tag (`tag_added` fires once). So live cancellation of a *pending* automated reply was not proven. It is covered by unit tests and dev E2E (status `expired`). To prove it live: remove the tag from the test contact first.
+- First `TH01TEST` at 17:42 was correctly ignored: the conversation was still paused from the receive-only test's phone reply (720 min). The owner resumed bots in the CRM.
+- Journal: no app errors. The service's "exit-code 143" lines are SIGTERM from the 3 planned restarts (NRestarts=0).
+- **Closed 17:52 UTC:** kill switch ON again (`env.bak-pre-close` saved); `TH01TEST` flow → draft, 2 automations off. The allowlist is **kept** as a second layer, so a future kill-switch-off still sends only to the test number. Commercial number: still subscribed alongside Garean, shadow mode, receive-only.
 
 ### Rollback / end of test
 - Kill switch back ON and restart. This stops all sends immediately.
