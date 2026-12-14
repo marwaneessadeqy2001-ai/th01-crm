@@ -4,7 +4,10 @@ import {
   OutboundBlockedError,
   WINDOW_MS,
   decideOutbound,
+  isAllowlistedRecipient,
   isKillSwitchOn,
+  normalizeRecipient,
+  parseRecipientAllowlist,
   setOutboundPolicyStoreForTests,
   withOutboundContext,
   currentOutboundContext,
@@ -341,5 +344,117 @@ describe('enforceOutboundPolicy via sendTextMessage', () => {
     fetchMock.mockRejectedValueOnce(new Error('socket hang up'))
     await expect(send()).rejects.toThrow('socket hang up')
     expect(audits[2]).toEqual(expect.objectContaining({ decision: 'failed', reason: 'socket hang up' }))
+  })
+})
+
+describe('recipient allowlist parsing', () => {
+  const env = (v: string | undefined) => ({ WHATSAPP_OUTBOUND_ALLOWED_RECIPIENTS: v }) as unknown as NodeJS.ProcessEnv
+  it('unset or blank = no restriction', () => {
+    expect(parseRecipientAllowlist(env(undefined))).toBeNull()
+    expect(parseRecipientAllowlist(env('  '))).toBeNull()
+  })
+  it('normalises +, spaces, dashes and 00 prefixes', () => {
+    expect(normalizeRecipient('+1 555-000 1111')).toBe('15550001111')
+    expect(normalizeRecipient('0015550001111')).toBe('15550001111')
+    expect([...(parseRecipientAllowlist(env('+1 555 000 1111, 15550002222')) as Set<string>)]).toEqual([
+      '15550001111',
+      '15550002222',
+    ])
+  })
+  it('malformed values fail closed (block everything)', () => {
+    for (const v of ['abc', '1555', '0612345678', '+1555000111122223', ',', '15550001111;15550002222']) {
+      expect(parseRecipientAllowlist(env(v))).toBe('invalid')
+    }
+    expect(isAllowlistedRecipient('15550001111', env('garbage'))).toBe(false)
+  })
+  it('isAllowlistedRecipient is false without an allowlist', () => {
+    expect(isAllowlistedRecipient('15550001111', env(undefined))).toBe(false)
+    expect(isAllowlistedRecipient('+15550001111', env('15550001111'))).toBe(true)
+    expect(isAllowlistedRecipient(null, env('15550001111'))).toBe(false)
+  })
+})
+
+describe('enforceOutboundPolicy: recipient allowlist', () => {
+  let fetchMock: ReturnType<typeof vi.fn>
+  beforeEach(() => {
+    fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ messages: [{ id: 'wamid.OUT' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+    setOutboundPolicyStoreForTests(undefined)
+  })
+  const sendTo = (to: string) => sendTextMessage({ phoneNumberId: 'PN', accessToken: 'tok', to, text: 'hi' })
+
+  it('blocks and audits any recipient not on the list, for every origin', async () => {
+    vi.stubEnv('WHATSAPP_OUTBOUND_ALLOWED_RECIPIENTS', '15550001111')
+    const { store, audits } = fakeStore({})
+    setOutboundPolicyStoreForTests(store)
+    for (const origin of ['human', 'automation', 'flow', 'ai', 'broadcast', 'api'] as const) {
+      await expect(withOutboundContext({ origin }, () => sendTo('15559998888'))).rejects.toMatchObject({
+        reason: 'recipient_not_allowed',
+      })
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(audits).toHaveLength(6)
+    expect(audits.every((a) => a.decision === 'blocked' && a.reason === 'recipient_not_allowed')).toBe(true)
+  })
+
+  it('lets the allowlisted number through (other checks still apply)', async () => {
+    vi.stubEnv('WHATSAPP_OUTBOUND_ALLOWED_RECIPIENTS', '+1 555 000 1111')
+    setOutboundPolicyStoreForTests(fakeStore({}).store)
+    await expect(withOutboundContext({ origin: 'flow' }, () => sendTo('15550001111'))).resolves.toBeTruthy()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('allowlisted recipient still respects bot pause and the 24 h window', async () => {
+    vi.stubEnv('WHATSAPP_OUTBOUND_ALLOWED_RECIPIENTS', '15550001111')
+    setOutboundPolicyStoreForTests(fakeStore({ pausedUntil: new Date(Date.now() + 60_000).toISOString() }).store)
+    await expect(withOutboundContext({ origin: 'automation' }, () => sendTo('15550001111'))).rejects.toMatchObject({
+      reason: 'bot_paused',
+    })
+    setOutboundPolicyStoreForTests(fakeStore({ lastInboundAt: null }).store)
+    await expect(withOutboundContext({ origin: 'human' }, () => sendTo('15550001111'))).rejects.toMatchObject({
+      reason: 'window_closed',
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('shadow mode: allowlisted number is a test lane, everyone else stays blocked', async () => {
+    vi.stubEnv('WHATSAPP_OUTBOUND_ALLOWED_RECIPIENTS', '15550001111')
+    const { store, audits } = fakeStore({ mode: 'shadow' })
+    setOutboundPolicyStoreForTests(store)
+    await expect(withOutboundContext({ origin: 'flow' }, () => sendTo('15550001111'))).resolves.toBeTruthy()
+    await expect(withOutboundContext({ origin: 'human' }, () => sendTo('15559998888'))).rejects.toMatchObject({
+      reason: 'recipient_not_allowed',
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(audits.map((a) => a.decision)).toEqual(['sent', 'blocked'])
+  })
+
+  it('shadow mode without an allowlist still blocks everyone', async () => {
+    setOutboundPolicyStoreForTests(fakeStore({ mode: 'shadow' }).store)
+    await expect(sendTo('15550001111')).rejects.toMatchObject({ reason: 'shadow_mode' })
+  })
+
+  it('kill switch still beats the allowlist', async () => {
+    vi.stubEnv('WHATSAPP_OUTBOUND_KILL_SWITCH', 'on')
+    vi.stubEnv('WHATSAPP_OUTBOUND_ALLOWED_RECIPIENTS', '15550001111')
+    setOutboundPolicyStoreForTests(fakeStore({}).store)
+    await expect(sendTo('15550001111')).rejects.toMatchObject({ reason: 'kill_switch' })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('malformed allowlist blocks every send', async () => {
+    vi.stubEnv('WHATSAPP_OUTBOUND_ALLOWED_RECIPIENTS', 'oops')
+    setOutboundPolicyStoreForTests(fakeStore({}).store)
+    await expect(sendTo('15550001111')).rejects.toMatchObject({ reason: 'recipient_not_allowed' })
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

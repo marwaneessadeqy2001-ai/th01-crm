@@ -16,6 +16,7 @@ interface SafetyState {
   is_coexistence: boolean;
   bot_pause_minutes: number;
   kill_switch: boolean;
+  recipient_allowlist?: { state: 'off' | 'active' | 'invalid'; count: number };
 }
 
 /**
@@ -87,6 +88,16 @@ export function MessagingSafetyCard({ canEdit }: { canEdit: boolean }) {
           <div className="flex items-start gap-2 rounded-md border border-red-500/40 bg-red-500/10 p-3 text-sm">
             <ShieldAlert className="mt-0.5 size-4 flex-shrink-0 text-red-500" />
             <p className="text-foreground">{t('killSwitchOn')}</p>
+          </div>
+        )}
+        {state.recipient_allowlist && state.recipient_allowlist.state !== 'off' && (
+          <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+            <ShieldAlert className="mt-0.5 size-4 flex-shrink-0 text-amber-500" />
+            <p className="text-foreground">
+              {state.recipient_allowlist.state === 'invalid'
+                ? t('allowlistInvalid')
+                : t('allowlistActive', { count: state.recipient_allowlist.count })}
+            </p>
           </div>
         )}
         {state.is_coexistence && (

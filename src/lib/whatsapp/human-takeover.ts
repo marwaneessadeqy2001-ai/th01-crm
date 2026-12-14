@@ -80,6 +80,16 @@ export async function applyHumanTakeover(args: {
         .eq('contact_id', contactId)
         .eq('status', 'active')
       if (flowErr) console.error('[takeover] flow pause failed:', flowErr.message)
+
+      // Cancel delayed / waiting automation steps for this contact so no
+      // scheduled automated reply fires after the human took over.
+      const { error: pendErr } = await db
+        .from('automation_pending_executions')
+        .update({ status: 'expired' })
+        .eq('account_id', accountId)
+        .eq('contact_id', contactId)
+        .in('status', ['pending', 'awaiting_reply'])
+      if (pendErr) console.error('[takeover] pending automation cancel failed:', pendErr.message)
     }
     return { pausedUntil }
   } catch (err) {

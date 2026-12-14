@@ -9,7 +9,16 @@ import { AsyncLocalStorage } from 'node:async_hooks'
  * without passing through it. Checks, in order:
  *
  *   1. Global kill switch   — env WHATSAPP_OUTBOUND_KILL_SWITCH=on. No DB.
- *   2. Shadow mode          — whatsapp_config.outbound_mode='shadow'.
+ *   1b. Recipient allowlist — env WHATSAPP_OUTBOUND_ALLOWED_RECIPIENTS (comma
+ *                             separated international numbers, digits only).
+ *                             When set, EVERY account may send only to these
+ *                             numbers; anything else, including read receipts
+ *                             and typing indicators (no recipient), is blocked.
+ *                             A malformed value blocks everything. No DB.
+ *   2. Shadow mode          — whatsapp_config.outbound_mode='shadow'. While the
+ *                             allowlist is set, allowlisted recipients are a
+ *                             test lane exempt from shadow mode; every other
+ *                             contact stays receive-only.
  *   3. Bot pause            — automated origins only, while the
  *                             conversation is under human takeover.
  *   4. 24-hour window       — free-form (non-template) messages need a
@@ -43,6 +52,7 @@ export const AUTOMATED_ORIGINS: ReadonlySet<OutboundOrigin> = new Set([
 export type OutboundBlockReason =
   | 'kill_switch'
   | 'shadow_mode'
+  | 'recipient_not_allowed'
   | 'bot_paused'
   | 'window_closed'
   | 'loop_breaker'
@@ -107,6 +117,8 @@ export interface OutboundRequest {
 export interface OutboundFacts {
   killSwitch: boolean
   outboundMode: 'live' | 'shadow'
+  /** True when the recipient is on the active allowlist (test lane). */
+  testRecipient?: boolean
   /** Conversation the send belongs to, if known. */
   conversation: { botPausedUntil: string | null; lastInboundAt: string | null } | null
   /** Automated sends to this recipient within LOOP_WINDOW_MS. */
@@ -136,7 +148,7 @@ export function isWithinServiceWindow(lastInboundAt: string | null | undefined, 
 
 export function decideOutbound(req: OutboundRequest, facts: OutboundFacts): OutboundDecision {
   if (facts.killSwitch) return { allow: false, reason: 'kill_switch' }
-  if (facts.outboundMode === 'shadow') return { allow: false, reason: 'shadow_mode' }
+  if (facts.outboundMode === 'shadow' && !facts.testRecipient) return { allow: false, reason: 'shadow_mode' }
 
   const automated = AUTOMATED_ORIGINS.has(req.origin)
   if (req.messageType === 'status') {
@@ -163,6 +175,40 @@ export function decideOutbound(req: OutboundRequest, facts: OutboundFacts): Outb
 export function isKillSwitchOn(env: NodeJS.ProcessEnv = process.env): boolean {
   const v = (env.WHATSAPP_OUTBOUND_KILL_SWITCH ?? '').trim().toLowerCase()
   return v === 'on' || v === '1' || v === 'true' || v === 'yes'
+}
+
+/** Digits only; '+', spaces, dashes and a leading '00' are dropped. */
+export function normalizeRecipient(raw: string): string {
+  const d = raw.replace(/\D/g, '')
+  return d.startsWith('00') ? d.slice(2) : d
+}
+
+/**
+ * Parsed WHATSAPP_OUTBOUND_ALLOWED_RECIPIENTS:
+ * - null      → not set, no recipient restriction
+ * - 'invalid' → set but malformed → block every send (fail closed)
+ * - Set       → only these numbers (international format, 8–15 digits)
+ */
+export function parseRecipientAllowlist(env: NodeJS.ProcessEnv = process.env): Set<string> | 'invalid' | null {
+  const raw = (env.WHATSAPP_OUTBOUND_ALLOWED_RECIPIENTS ?? '').trim()
+  if (!raw) return null
+  const out = new Set<string>()
+  for (const part of raw.split(',')) {
+    const p = part.trim()
+    if (!p) continue
+    if (!/^\+?[\d\s-]+$/.test(p)) return 'invalid'
+    const n = normalizeRecipient(p)
+    if (n.length < 8 || n.length > 15 || n.startsWith('0')) return 'invalid'
+    out.add(n)
+  }
+  return out.size ? out : 'invalid'
+}
+
+/** True only when an allowlist is active AND the number is on it. */
+export function isAllowlistedRecipient(raw: string | null | undefined, env: NodeJS.ProcessEnv = process.env): boolean {
+  const list = parseRecipientAllowlist(env)
+  if (!list || list === 'invalid' || !raw) return false
+  return list.has(normalizeRecipient(raw))
 }
 
 // ------------------------------------------------------------
@@ -275,10 +321,38 @@ export async function enforceOutboundPolicy(envelope: OutboundEnvelope): Promise
     throw new OutboundBlockedError('kill_switch')
   }
 
+  const recipient = envelopeRecipient(body)
+  const allowlist = parseRecipientAllowlist()
+  const testRecipient = allowlist instanceof Set && recipient != null && allowlist.has(normalizeRecipient(recipient))
+  if (allowlist && !testRecipient) {
+    console.warn(
+      `[outbound-guard] BLOCKED recipient_not_allowed origin=${ctx.origin} type=${messageType}${allowlist === 'invalid' ? ' (allowlist malformed)' : ''}`,
+    )
+    if (messageType !== 'status') {
+      const s = await resolveStore()
+      const cfg = s ? await s.loadConfig(phoneNumberId).catch(() => null) : null
+      if (s && cfg) {
+        await s
+          .recordAudit({
+            accountId: cfg.accountId,
+            phoneNumberId,
+            recipient,
+            conversationId: ctx.conversationId ?? null,
+            origin: ctx.origin,
+            messageType,
+            decision: 'blocked',
+            reason: 'recipient_not_allowed',
+            preview: envelopePreview(body),
+          })
+          .catch((err) => console.error('[outbound-guard] audit insert failed:', err instanceof Error ? err.message : err))
+      }
+    }
+    throw new OutboundBlockedError('recipient_not_allowed')
+  }
+
   const store = await resolveStore()
   if (!store) return NOOP_SEND
 
-  const recipient = envelopeRecipient(body)
   const now = Date.now()
 
   let config: Awaited<ReturnType<OutboundPolicyStore['loadConfig']>>
@@ -303,6 +377,7 @@ export async function enforceOutboundPolicy(envelope: OutboundEnvelope): Promise
     {
       killSwitch: false,
       outboundMode: config.outboundMode,
+      testRecipient,
       conversation: conversation
         ? { botPausedUntil: conversation.botPausedUntil, lastInboundAt: conversation.lastInboundAt }
         : null,

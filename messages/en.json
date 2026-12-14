@@ -2021,6 +2021,8 @@
         "title": "Messaging safety",
         "desc": "Control what the CRM may send from this number.",
         "killSwitchOn": "The server-wide outbound kill switch is ON: no message can be sent from the CRM.",
+        "allowlistActive": "Test-recipient restriction is ON: the CRM can send only to {count, plural, one {# approved test number} other {# approved test numbers}}. In shadow mode, only those numbers get automated replies; every other contact stays receive-only.",
+        "allowlistInvalid": "The test-recipient restriction is misconfigured on the server: every send is blocked.",
         "coexistenceNote": "This number is also used in the WhatsApp Business app (Coexistence). Messages sent from the phone appear in the inbox and pause the bots.",
         "shadowMode": "Shadow mode",
         "shadowModeDesc": "Receive and record conversations, but never send anything to WhatsApp. Blocked sends are logged.",

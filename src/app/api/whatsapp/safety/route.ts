@@ -3,7 +3,15 @@ import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { getT } from '@/lib/i18n/translate'
 import { supabaseAdmin } from '@/lib/flows/admin-client'
-import { isKillSwitchOn } from '@/lib/whatsapp/outbound-guard'
+import { isKillSwitchOn, parseRecipientAllowlist } from '@/lib/whatsapp/outbound-guard'
+
+/** Allowlist status for the UI: never exposes the numbers themselves. */
+function recipientAllowlistStatus(): { state: 'off' | 'active' | 'invalid'; count: number } {
+  const list = parseRecipientAllowlist()
+  if (!list) return { state: 'off', count: 0 }
+  if (list === 'invalid') return { state: 'invalid', count: 0 }
+  return { state: 'active', count: list.size }
+}
 import { MAX_BOT_PAUSE_MINUTES } from '@/lib/whatsapp/human-takeover'
 
 const t = getT('Api')
@@ -36,6 +44,7 @@ export async function GET() {
       is_coexistence: data?.is_coexistence === true,
       bot_pause_minutes: data?.bot_pause_minutes ?? 720,
       kill_switch: isKillSwitchOn(),
+      recipient_allowlist: recipientAllowlistStatus(),
     })
   } catch (err) {
     return toErrorResponse(err)
@@ -84,7 +93,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: t('safety.notConfigured') }, { status: 404 })
     }
     console.info(`[safety] account ${accountId} updated by ${userId}:`, JSON.stringify(update))
-    return NextResponse.json({ success: true, ...data[0], kill_switch: isKillSwitchOn() })
+    return NextResponse.json({ success: true, ...data[0], kill_switch: isKillSwitchOn(), recipient_allowlist: recipientAllowlistStatus() })
   } catch (err) {
     return toErrorResponse(err)
   }

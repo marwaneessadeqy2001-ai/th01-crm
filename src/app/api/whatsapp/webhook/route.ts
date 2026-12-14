@@ -44,7 +44,7 @@ import {
   type MessageEcho,
 } from '@/lib/whatsapp/coexistence-webhook'
 import { applyHumanTakeover } from '@/lib/whatsapp/human-takeover'
-import { isBotPaused } from '@/lib/whatsapp/outbound-guard'
+import { isAllowlistedRecipient, isBotPaused } from '@/lib/whatsapp/outbound-guard'
 
 // The `after()` callback in POST runs within this route's max duration.
 // Inbound processing can fan out to per-media Meta verification calls, so
@@ -862,8 +862,10 @@ async function processMessage(
   // (e.g. a scheduled follow-up) during the pause.
   // Shadow mode is receive-only: the message is stored and shown, but no
   // flow, automation or AI runs (they would only mutate state, since every
-  // send is blocked by the outbound guard anyway).
-  const receiveOnly = await isReceiveOnly(accountId)
+  // send is blocked by the outbound guard anyway). Exception: a sender on
+  // WHATSAPP_OUTBOUND_ALLOWED_RECIPIENTS is the controlled test lane and is
+  // processed normally; every other contact stays receive-only.
+  const receiveOnly = !isAllowlistedRecipient(message.from) && (await isReceiveOnly(accountId))
   if (receiveOnly || isBotPaused(await loadBotPausedUntil(conversation.id), Date.now())) {
     console.info(
       receiveOnly

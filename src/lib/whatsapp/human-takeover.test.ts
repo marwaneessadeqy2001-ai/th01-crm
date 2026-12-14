@@ -46,6 +46,10 @@ function fakeDb(opts: { pauseMinutes?: number | null; existingPause?: string | n
       pending?.filters.push([col, val])
       return b
     })
+    b.in = vi.fn((col: string, val: unknown) => {
+      pending?.filters.push([col, val])
+      return b
+    })
     b.update = vi.fn((values: Record<string, unknown>) => {
       pending = { values, filters: [] }
       updates.push({ table, ...pending })
@@ -91,6 +95,15 @@ describe('applyHumanTakeover', () => {
         ['account_id', 'acct-1'],
         ['contact_id', 'ct-1'],
         ['status', 'active'],
+      ]),
+    )
+      const pend = updates.find((u) => u.table === 'automation_pending_executions')!
+    expect(pend.values).toEqual({ status: 'expired' })
+    expect(pend.filters).toEqual(
+      expect.arrayContaining([
+        ['account_id', 'acct-1'],
+        ['contact_id', 'ct-1'],
+        ['status', ['pending', 'awaiting_reply']],
       ]),
     )
   })

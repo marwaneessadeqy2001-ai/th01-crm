@@ -2021,6 +2021,8 @@
         "title": "Seguridad de mensajes",
         "desc": "Controla lo que el CRM puede enviar desde este número.",
         "killSwitchOn": "El bloqueo global de envíos del servidor está ACTIVADO: el CRM no puede enviar ningún mensaje.",
+        "allowlistActive": "Restricción de destinatarios de prueba ACTIVADA: el CRM solo puede enviar a {count, plural, one {# número de prueba aprobado} other {# números de prueba aprobados}}. En modo sombra, solo esos números reciben respuestas automáticas; los demás contactos solo se reciben.",
+        "allowlistInvalid": "La restricción de destinatarios de prueba está mal configurada en el servidor: se bloquea todo envío.",
         "coexistenceNote": "Este número también se usa en la app WhatsApp Business (Coexistencia). Los mensajes enviados desde el teléfono aparecen en la bandeja y pausan los bots.",
         "shadowMode": "Modo sombra",
         "shadowModeDesc": "Recibe y registra las conversaciones, pero nunca envía nada a WhatsApp. Los envíos bloqueados se registran.",

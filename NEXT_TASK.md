@@ -85,6 +85,46 @@ Not done by Claude (it would deliver real messages to the owner's phone):
 
 No `/register`, deregistration, migration, routing change or Garean change happens at any step.
 
+## 3. Commercial number — controlled LIVE messaging test (prepared 2026-12-14, NOT started — needs owner approval)
+
+### What is ready
+- **Server recipient allowlist** (`WHATSAPP_OUTBOUND_ALLOWED_RECIPIENTS`, comma-separated international numbers):
+  - When set, every account can send **only** to those numbers, whatever the origin (inbox, flow, automation, AI, broadcast, API).
+  - Read receipts and typing indicators are also blocked, because they carry no recipient.
+  - A malformed value blocks everything. Blocked sends are audited as `recipient_not_allowed`.
+- **Shadow-mode test lane:** while the allowlist is set, an allowlisted number is processed normally (flows, automations, replies) even in shadow mode. Every other contact stays receive-only (stored, no bot, no send).
+- **Takeover now also cancels pending automated replies:** delayed or waiting automation steps for the contact are set to `expired`, in addition to pausing bots and stopping the active flow run.
+- Settings → Messaging safety shows the restriction and the number count; it never shows the numbers.
+- **Commercial workspace:** inactive clone of the TEST flow (keyword **`TH01TEST`**: text → buttons → PDF → buttons) and its 2 tag automations (1-minute delayed follow-ups). Flow is draft, automations are off.
+- Dev E2E 16/16, with sends intercepted by a fake Meta: non-allowlisted stays receive-only; allowlisted gets text + buttons + PDF; duplicate webhook is ignored; the phone echo pauses bots, stops the flow and expires the pending automation; nothing is sent during the pause; nothing goes to any other number; no subscribe/register calls.
+- Meta health: the payment-method error blocks only **business-initiated** (template) conversations. Replies within 24 h of the test number's message are allowed. Display name not yet approved, so the messaging limit is low.
+
+### Owner, before approval
+1. Give the **personal test number** (international format) in chat. It goes only into `/etc/th01-crm/env`, never into the repo.
+2. **Garean must not reply to that test contact:** check that no Garean chatbot, welcome or away message or keyword rule answers it (pause or exclude the contact in Garean). The CRM cannot see Garean's API replies. During the test, reply only from the Business app, not from Garean.
+
+### Claude, after approval
+1. Deploy the commit, take a backup, and add `WHATSAPP_OUTBOUND_ALLOWED_RECIPIENTS=<test number>` to `/etc/th01-crm/env`. Restart with the **kill switch still ON**, then check that the safety card shows "restriction ON (1)".
+2. Remove the kill switch and restart. Signed simulated webhook from a fictional number → stored, no bot, no send (`recipient_not_allowed` / receive-only).
+3. Activate the `TH01TEST` flow and the 2 automations in the commercial workspace. The commercial number stays in **shadow mode**.
+
+### Test (owner phone + Claude watching)
+| # | Action | Expected |
+|---|---|---|
+| T1 | Test phone sends `TH01TEST` | CRM replies with text + buttons; they also appear in the WhatsApp Business app |
+| T2 | Tap the PDF button | PDF received, then buttons; tag applied |
+| T3 | Wait 1 min | Automated follow-up arrives (automation reply) |
+| T4 | In the CRM inbox, send a manual message | Delivered; visible in the Business app; bots pause |
+| T5 | Resume bots; `TH01TEST` → PDF button, then **within 1 min** reply from the Business app | Takeover: bots paused, flow stopped, scheduled follow-up **never** arrives |
+| T6 | Send `TH01TEST` during the pause | Stored, no automated reply |
+| T7 | Throughout | No message to any other contact; `outbound_audit` rows all go to the test number; Garean silent for the test contact |
+
+### Rollback / end of test
+- Kill switch back ON and restart. This stops all sends immediately.
+- Then deactivate the flow and automations, remove the allowlist line and restart.
+- Delete the test contact's data if wanted.
+- The subscription and receive-only mode stay as they are (see §2 rollback to remove them).
+
 ## Operations reference
 - **Rollback code:** `sudo ln -sfn /opt/th01-crm/releases/40d629d /opt/th01-crm/current && sudo systemctl restart th01-crm` (migrations 071/072 are additive and can stay).
 - **Emergency stop of all outbound messages:** add `WHATSAPP_OUTBOUND_KILL_SWITCH=on` to `/etc/th01-crm/env`, then `sudo systemctl restart th01-crm`. Remove the line and restart to undo.
