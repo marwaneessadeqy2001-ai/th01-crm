@@ -48,7 +48,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { uploadAccountMedia, MEDIA_MAX_BYTES } from "@/lib/storage/upload-media";
+import {
+  uploadAccountMedia,
+  FLOW_DOCUMENT_MAX_BYTES,
+  MEDIA_MAX_BYTES_BY_KIND,
+} from "@/lib/storage/upload-media";
 import { slugify, type BuilderNode } from "../shared";
 import { NextNodeRow, NodeKeySelect, TextRow } from "./fields";
 
@@ -59,7 +63,40 @@ interface NodeConfigFormProps {
   onUpdateConfig: (patch: Record<string, unknown>) => void;
 }
 
-export function NodeConfigForm({
+const SUSPENDING_TYPES = new Set(["send_buttons", "send_list", "collect_input"]);
+
+export function NodeConfigForm(props: Parameters<typeof NodeTypeForm>[0]) {
+  const t = useTranslations("Flows.builder.form");
+  const wait = (props.node.config as { reply_wait_minutes?: number }).reply_wait_minutes;
+  return (
+    <>
+      <NodeTypeForm {...props} />
+      {SUSPENDING_TYPES.has(props.node.node_type) && (
+        <div>
+          <label className="mb-1 block text-xs text-muted-foreground">
+            {t("replyWaitLabel")}
+          </label>
+          <Input
+            type="number"
+            min={1}
+            step={1}
+            value={wait ?? ""}
+            onChange={(e) =>
+              props.onUpdateConfig({
+                reply_wait_minutes:
+                  e.target.value === "" ? undefined : Number(e.target.value),
+              })
+            }
+            placeholder={t("replyWaitPlaceholder")}
+            className="bg-muted text-xs"
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
+function NodeTypeForm({
   node,
   allNodes,
   showAdvanced,
@@ -900,7 +937,11 @@ function SendMediaForm({
 
   const handleFile = useCallback(
     async (file: File) => {
-      if (file.size > MEDIA_MAX_BYTES) {
+      const maxBytes =
+        mediaType === "document"
+          ? FLOW_DOCUMENT_MAX_BYTES
+          : MEDIA_MAX_BYTES_BY_KIND[mediaType];
+      if (file.size > maxBytes) {
         toast.error(
           t("fileTooLarge", { size: (file.size / 1024 / 1024).toFixed(1) }),
         );
@@ -925,7 +966,7 @@ function SendMediaForm({
         setUploading(false);
       }
     },
-    [onUpdateConfig, t],
+    [mediaType, onUpdateConfig, t],
   );
 
   const handleClear = () => {

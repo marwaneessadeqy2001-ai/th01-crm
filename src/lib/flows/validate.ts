@@ -23,6 +23,7 @@
  * `node_key`; trigger-scoped use `scope: 'trigger'`.
  */
 
+import { MAX_FLOW_TIMEOUT_HOURS } from "./types";
 import { INTERACTIVE_LIMITS } from "@/lib/whatsapp/interactive-limits";
 import { getT } from "@/lib/i18n/translate";
 import { AUTO_ADVANCING_NODE_TYPES, MAX_AUTO_ADVANCING_CHAIN } from "./types";
@@ -117,6 +118,19 @@ export function validateFlowForActivation(
   // Per-node rules (Meta limits + dead-end + edge resolution).
   for (const n of nodes) {
     issues.push(...validateNode(n, keys));
+    const wait = n.config.reply_wait_minutes;
+    if (
+      wait !== undefined &&
+      !(Number.isInteger(wait) && (wait as number) >= 1 && (wait as number) <= MAX_FLOW_TIMEOUT_HOURS * 60)
+    ) {
+      issues.push({
+        severity: "error",
+        scope: "node",
+        node_key: n.node_key,
+        field: "reply_wait_minutes",
+        message: t("replyWaitInvalid", { key: n.node_key }),
+      });
+    }
   }
 
   // Reachability — every non-orphan node must be reachable from the

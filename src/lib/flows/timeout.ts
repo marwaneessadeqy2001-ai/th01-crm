@@ -13,8 +13,13 @@ export function checkRunTimeout(
   lastAdvancedAt: string,
   fallbackPolicy: unknown,
   now: Date,
+  /** `reply_wait_minutes` of the node the run is waiting on, if set. */
+  nodeWaitMinutes?: unknown,
 ): RunTimeoutCheck {
-  const policyHours = resolveFallbackPolicy(fallbackPolicy).on_timeout_hours;
+  const policyHours =
+    typeof nodeWaitMinutes === "number" && nodeWaitMinutes > 0
+      ? nodeWaitMinutes / 60
+      : resolveFallbackPolicy(fallbackPolicy).on_timeout_hours;
   const lastAdvancedMs = new Date(lastAdvancedAt).getTime();
   const ageHours = Number.isFinite(lastAdvancedMs)
     ? (now.getTime() - lastAdvancedMs) / MS_PER_HOUR

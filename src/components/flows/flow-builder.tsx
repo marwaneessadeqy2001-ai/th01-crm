@@ -329,6 +329,48 @@ function TriggerPanel({
           </div>
         )}
       </div>
+      {state.trigger_type === 'keyword' && (
+        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div>
+            <label className="text-muted-foreground mb-1 block text-xs">
+              {t('matchTypeLabel')}
+            </label>
+            <Select
+              value={(state.trigger_config.match_type as string) ?? 'contains'}
+              onValueChange={(v) =>
+                setState((s) => ({
+                  ...s,
+                  trigger_config: { ...s.trigger_config, match_type: v },
+                }))
+              }
+            >
+              <SelectTrigger className="bg-muted">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="exact">{t('matchExact')}</SelectItem>
+                <SelectItem value="contains">{t('matchContains')}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <label className="text-muted-foreground flex items-center gap-2 text-xs">
+            <input
+              type="checkbox"
+              checked={state.trigger_config.interrupts_active_run === true}
+              onChange={(e) =>
+                setState((s) => ({
+                  ...s,
+                  trigger_config: {
+                    ...s.trigger_config,
+                    interrupts_active_run: e.target.checked,
+                  },
+                }))
+              }
+            />
+            {t('interruptsLabel')}
+          </label>
+        </div>
+      )}
       {triggerIssues.length > 0 && (
         <div className="mt-3 flex flex-col gap-1">
           {triggerIssues.map((i, ix) => (

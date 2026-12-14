@@ -30,6 +30,9 @@ export const MEDIA_MAX_BYTES = 16 * 1024 * 1024;
  * (Meta allows 100 MB, but the bucket — and shared-hosting upload UX —
  * caps lower).
  */
+/** Flow documents may be larger; matches `flow-media` in migration 073. */
+export const FLOW_DOCUMENT_MAX_BYTES = 25 * 1024 * 1024;
+
 export const MEDIA_MAX_BYTES_BY_KIND = {
   image: 5 * 1024 * 1024,
   video: 16 * 1024 * 1024,

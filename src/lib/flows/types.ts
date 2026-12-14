@@ -34,7 +34,15 @@ export interface SendMessageNodeConfig {
   next_node_key: string;
 }
 
-export interface SendButtonsNodeConfig {
+/**
+ * Optional wait limit on a node that suspends for a customer reply. Past
+ * it the run times out. Unset = the flow's `on_timeout_hours`.
+ */
+export interface ReplyWaitConfig {
+  reply_wait_minutes?: number;
+}
+
+export interface SendButtonsNodeConfig extends ReplyWaitConfig {
   text: string;
   /** Optional header / footer lines around the buttons. */
   header_text?: string;
@@ -50,7 +58,7 @@ export interface SendButtonsNodeConfig {
   }>;
 }
 
-export interface SendListNodeConfig {
+export interface SendListNodeConfig extends ReplyWaitConfig {
   text: string;
   /** Label of the tap-to-expand button on the message bubble. */
   button_label: string;
@@ -116,7 +124,7 @@ export interface HandoffNodeConfig {
  * builder still surfaces the field so users can author flows that
  * v2 will start enforcing.
  */
-export interface CollectInputNodeConfig {
+export interface CollectInputNodeConfig extends ReplyWaitConfig {
   /** Prompt text sent to the customer before they reply. */
   prompt_text: string;
   /**
@@ -207,6 +215,11 @@ export interface KeywordTriggerConfig {
   keywords: string[];
   match_type?: "exact" | "contains";
   case_sensitive?: boolean;
+  /**
+   * When true, a customer who types one of these keywords while inside
+   * another flow leaves that flow and starts this one.
+   */
+  interrupts_active_run?: boolean;
 }
 
 // No knobs in v1 — the trigger has a single semantic. Kept as a type
@@ -331,6 +344,8 @@ export type ParsedInbound =
       /** The visible title of the tapped option (for logging). */
       reply_title: string;
       meta_message_id: string;
+      /** Meta id of the message whose button / row was tapped. */
+      context_message_id?: string;
     };
 
 export interface DispatchInboundInput {
@@ -362,6 +377,7 @@ export interface DispatchInboundResult {
     | "handed_off"
     | "fallback_fired"
     | "duplicate_inbound_ignored"
+    | "stale_reply_ignored"
     | "run_error"
     | "no_match";
 }

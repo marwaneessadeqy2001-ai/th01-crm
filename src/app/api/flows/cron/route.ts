@@ -10,6 +10,7 @@ interface TimedOutRunRow {
   id: string
   last_advanced_at: string
   fallback_policy: unknown
+  reply_wait_minutes?: unknown
 }
 
 /**
@@ -71,7 +72,12 @@ export async function GET(request: Request) {
     const rows = (runs ?? []) as TimedOutRunRow[]
     let sweptThisPage = 0
     for (const r of rows) {
-      const check = checkRunTimeout(r.last_advanced_at, r.fallback_policy, now)
+      const check = checkRunTimeout(
+        r.last_advanced_at,
+        r.fallback_policy,
+        now,
+        r.reply_wait_minutes,
+      )
       if (!check.timedOut) continue
       if (await markRunTimedOut(admin, r.id, check, 'stale_sweep', now)) {
         sweptThisPage += 1

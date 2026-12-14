@@ -17,6 +17,8 @@ import { isMediaHeaderKind } from './media-header-types'
 import { isMetaMediaId, parseMetaMediaUrl } from './meta-media-url'
 import { INTERACTIVE_LIMITS } from './interactive-limits'
 import { enforceOutboundPolicy } from './outbound-guard'
+import { resolveMetaMediaId, type ResolvedMediaId } from './meta-media-cache'
+import { parseMediaUrl, type MediaObjectRef } from '@/lib/storage/media-ref'
 export { OutboundBlockedError, isOutboundBlockedError } from './outbound-guard'
 
 const ti = getT('Validation.interactive')
@@ -503,6 +505,8 @@ async function postToMessagesEndpoint(
   phoneNumberId: string,
   accessToken: string,
   body: Record<string, unknown>,
+  /** Completes `body` once the send is allowed (e.g. uploads a file). */
+  prepare?: () => Promise<void>,
 ): Promise<Response> {
   // Outbound safety gate (kill switch, shadow mode, bot pause, 24-hour
   // window, loop breaker). Throws OutboundBlockedError: nothing reaches
@@ -511,6 +515,7 @@ async function postToMessagesEndpoint(
   const url = `${META_API_BASE}/${phoneNumberId}/messages`
   let response: Response
   try {
+    await prepare?.()
     response = await fetch(url, {
       method: 'POST',
       headers: {
@@ -543,6 +548,7 @@ interface PostMessageArgs {
   type: string
   payload: unknown
   contextMessageId?: string
+  prepare?: () => Promise<void>
 }
 
 /** Wrap `payload` in Meta's message envelope, send it, return the message id. */
@@ -555,7 +561,7 @@ async function postMessage(args: PostMessageArgs): Promise<MetaSendResult> {
     [type]: payload,
   }
   if (contextMessageId) body.context = { message_id: contextMessageId }
-  const response = await postToMessagesEndpoint(phoneNumberId, accessToken, body)
+  const response = await postToMessagesEndpoint(phoneNumberId, accessToken, body, args.prepare)
   const data = await response.json()
   return { messageId: data.messages[0].id }
 }
@@ -604,8 +610,94 @@ export interface SendMediaMessageArgs {
   contextMessageId?: string
 }
 
+const UPLOAD_TIMEOUT_MS = 120_000
+
+/**
+ * Upload a file to Meta and return its media id. Sends no message, so one
+ * retry after a network error or a 5xx is safe.
+ */
+export async function uploadMetaMedia(args: {
+  phoneNumberId: string
+  accessToken: string
+  file: Blob
+  filename: string
+}): Promise<string> {
+  const { phoneNumberId, accessToken, file, filename } = args
+  const type = /\.pdf$/i.test(filename) ? 'application/pdf' : file.type || 'application/octet-stream'
+  for (let attempt = 1; ; attempt += 1) {
+    const form = new FormData()
+    form.append('messaging_product', 'whatsapp')
+    form.append('type', type)
+    form.append('file', new Blob([file], { type }), filename)
+    let response: Response
+    try {
+      response = await fetch(`${META_API_BASE}/${phoneNumberId}/media`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: form,
+        signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+      })
+    } catch (err) {
+      if (attempt < 2) continue
+      throw err
+    }
+    if (response.status >= 500 && attempt < 2) continue
+    if (!response.ok) await throwMetaError(response, `Meta media upload failed: ${response.status}`)
+    const data = (await response.json()) as { id?: string }
+    if (!data.id) throw new Error('Meta media upload returned no id.')
+    return data.id
+  }
+}
+
+/** Meta refused the media id itself: nothing was sent, a fresh upload can fix it. */
+function isRejectedMediaId(err: unknown): boolean {
+  if (!(err instanceof MetaApiError) || err.httpStatus < 400 || err.httpStatus >= 500) return false
+  if (err.code === 131053) return true
+  return (err.code === 100 || err.code === 131009) && /media|document/i.test(`${err.message} ${err.details ?? ''}`)
+}
+
+/** Send a stored document by Meta media id, re-uploading once if the id went stale. */
+async function sendStoredDocument(
+  args: SendMediaMessageArgs,
+  ref: MediaObjectRef,
+): Promise<MetaSendResult> {
+  const { phoneNumberId, accessToken, to, accountId, caption, filename, contextMessageId } = args
+  const name = filename || ref.path.split('/').pop()!
+  for (let attempt = 1; ; attempt += 1) {
+    const payload: Record<string, unknown> = {}
+    if (caption) payload.caption = caption
+    if (filename) payload.filename = filename
+    let used: ResolvedMediaId | null = null
+    try {
+      return await postMessage({
+        phoneNumberId,
+        accessToken,
+        to,
+        type: 'document',
+        payload,
+        contextMessageId,
+        prepare: async () => {
+          used = await resolveMetaMediaId({
+            ref,
+            phoneNumberId,
+            accountId,
+            upload: (file) => uploadMetaMedia({ phoneNumberId, accessToken, file, filename: name }),
+          })
+          payload.id = used.id
+        },
+      })
+    } catch (err) {
+      const media = used as ResolvedMediaId | null
+      if (!media || !isRejectedMediaId(err)) throw err
+      media.forget()
+      if (!media.reused || attempt > 1) throw err
+    }
+  }
+}
+
 /**
  * Send an image, video, document, or audio (voice note) via a URL.
+ * Documents in our own buckets are sent by Meta media id instead.
  *
  * Used by the Flows engine's `send_media` node and the inbox composer's
  * agent-initiated media sends. Mirrors `sendTextMessage` — single fetch,
@@ -621,6 +713,9 @@ export async function sendMediaMessage(
 ): Promise<MetaSendResult> {
   const { phoneNumberId, accessToken, to, accountId, kind, link, caption, filename, contextMessageId } = args
   if (!link) throw new Error('sendMediaMessage requires a link.')
+
+  const stored = kind === 'document' ? parseMediaUrl(link) : null
+  if (stored) return sendStoredDocument(args, stored)
 
   // Meta 400s on audio captions/filenames; only documents take a filename.
   const media: Record<string, unknown> = { link: await resolveMetaMediaLink(link, accountId) }

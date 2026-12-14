@@ -14,6 +14,13 @@ _Updated 2026-12-14. Session 4 (Coexistence safety layer) is **deployed**: VPS r
 | Commercial WABA | **Connected receive-only since 2026-12-14 17:10 UTC**: our app subscribed alongside Garean, separate workspace, shadow mode, media copying off, kill switch ON. Inbound + phone echoes verified. |
 | Garean | Untouched, still subscribed |
 
+## 0. Flow engine phase (development only, committed locally, not pushed or deployed) — 2026-12-14
+- Engine: keyword switch (opt-in `interrupts_active_run`), stale-tap rejection, per-node `reply_wait_minutes`, exact/contains in the builder, document filename extension, redelivery guard without an active run, 25 MB flow documents.
+- Migration `073_flow_reply_windows_and_media.sql`: **applied to DEV** (owner-approved) and verified (per-node sweep, anon denied, flow-media 25 MB). **Not applied to production**; for production: migration before code, as usual.
+- Documents from our buckets are uploaded to Meta and sent by media id (`meta-media-cache.ts`, in memory, 25-day reuse); verified on the Meta test number with `/messages` intercepted.
+- Tests: 2104/2104; dev end-to-end with real webhook route + dev DB (sends intercepted) passed. Real delivery to a handset not tested (needs owner approval).
+- Both imported drafts stay **draft**.
+
 ## 1. Owner check with the test handset (recommended next, ~10 min)
 Not done by Claude (it would deliver real messages to the owner's phone):
 1. From the allow-listed test phone, write to the Meta test number → message appears in the inbox.

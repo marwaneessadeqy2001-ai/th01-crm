@@ -26,6 +26,7 @@ import { isSignedByAccountApp } from '@/lib/whatsapp/app-binding'
 import { readCappedBody } from '@/lib/whatsapp/webhook-body'
 import { resumeAwaitingReply, runAutomationsForTrigger } from '@/lib/automations/engine'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
+import { clearMetaMediaCache } from '@/lib/whatsapp/meta-media-cache'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
 import {
@@ -473,6 +474,9 @@ async function handleStatusUpdate(
   },
   accountId: string | null
 ) {
+  if (status.errors?.some((e) => e.code === 131052 || e.code === 131053)) {
+    clearMetaMediaCache()
+  }
   // Meta's reason for a failed send (#535). Only read on `failed`; a
   // later non-failed status for the same wamid leaves the error
   // columns alone rather than clearing them, so the reason survives.
@@ -914,6 +918,7 @@ async function processMessage(
             reply_id: interactiveReplyId,
             reply_title: contentText ?? '',
             meta_message_id: message.id,
+            context_message_id: message.context?.id,
           }
         : {
             kind: 'text',

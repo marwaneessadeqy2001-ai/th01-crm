@@ -103,10 +103,12 @@ export function matchesKeywordTrigger(
 ): boolean {
   if (!text || !cfg.keywords?.length) return false;
   const matchType = cfg.match_type ?? "contains";
-  const haystack = cfg.case_sensitive ? text : text.toLowerCase();
+  const typed = matchType === "exact" ? text.trim() : text;
+  const haystack = cfg.case_sensitive ? typed : typed.toLowerCase();
   for (const raw of cfg.keywords) {
     if (!raw) continue;
-    const needle = cfg.case_sensitive ? raw : raw.toLowerCase();
+    const word = matchType === "exact" ? raw.trim() : raw;
+    const needle = cfg.case_sensitive ? word : word.toLowerCase();
     if (matchType === "exact" ? haystack === needle : haystack.includes(needle)) {
       return true;
     }
@@ -136,6 +138,23 @@ export function entryTriggerTexts(message: ParsedInbound): string[] {
   );
 }
 
+const DOCUMENT_EXTENSION = /\.(pdf|docx?|xlsx?|pptx?|txt)$/i;
+
+/**
+ * Filename shown to the customer. WhatsApp picks the file icon from the
+ * extension, so a custom name typed without one gets the file's own.
+ */
+export function documentFilename(
+  filename: string | undefined,
+  mediaUrl: string,
+): string | undefined {
+  const name = filename?.trim();
+  if (!name) return undefined;
+  if (DOCUMENT_EXTENSION.test(name)) return name;
+  const ext = DOCUMENT_EXTENSION.exec(mediaUrl.split(/[?#]/)[0]);
+  return ext ? `${name}${ext[0]}` : name;
+}
+
 /** Nodes that advance to a next_node_key without waiting for input. */
 export function isAutoAdvancing(node_type: string): boolean {
   return AUTO_ADVANCING_NODE_TYPES.has(node_type);
@@ -151,6 +170,8 @@ export function closureForActiveRun(args: {
   flow: Pick<FlowRow, "status" | "fallback_policy"> | null;
   nodeKeys: ReadonlySet<string> | { has(key: string): boolean };
   now: Date;
+  /** `reply_wait_minutes` of the run's current node. */
+  waitMinutes?: unknown;
 }): ActiveRunClosure | null {
   if (!args.flow || args.flow.status !== "active") {
     return { kind: "cancel", reason: "flow_not_active" };
@@ -159,6 +180,7 @@ export function closureForActiveRun(args: {
     args.run.last_advanced_at,
     args.flow.fallback_policy,
     args.now,
+    args.waitMinutes,
   );
   if (check.timedOut) return { kind: "timeout", check };
   if (!args.run.current_node_key) {
@@ -313,7 +335,7 @@ async function logEvent(
 }
 
 /**
- * Idempotency check — has a `reply_received` event with this Meta
+ * Idempotency check — has a `started` or `reply_received` event with this Meta
  * message_id already been recorded for any of the contact's flow
  * runs? If yes, the inbound is a duplicate (Meta retry) and we
  * exit without re-advancing.
@@ -343,9 +365,76 @@ async function isDuplicateInbound(
     .from("flow_run_events")
     .select("id", { count: "exact", head: true })
     .in("flow_run_id", runIds)
-    .eq("event_type", "reply_received")
+    .in("event_type", ["started", "reply_received"])
     .filter("payload->>meta_message_id", "eq", metaMessageId);
   return (count ?? 0) > 0;
+}
+
+/**
+ * A tap on a prompt sent by a run that was since cancelled, switched away
+ * from, timed out, failed or taken over by a person. Such a tap must not
+ * advance, restart or trigger anything. Prompts of active and completed
+ * runs, and messages no flow sent, are not stale.
+ */
+async function isStaleReply(
+  db: AdminClient,
+  accountId: string,
+  contactId: string,
+  contextMessageId: string,
+): Promise<boolean> {
+  const { data: runs } = await db
+    .from("flow_runs")
+    .select("id, status")
+    .eq("account_id", accountId)
+    .eq("contact_id", contactId);
+  if (!runs?.length) return false;
+  const typed = runs as Array<{ id: string; status: FlowRunRow["status"] }>;
+  const { data: sent } = await db
+    .from("flow_run_events")
+    .select("flow_run_id")
+    .in("flow_run_id", typed.map((r) => r.id))
+    .eq("event_type", "message_sent")
+    .filter("payload->>whatsapp_message_id", "eq", contextMessageId)
+    .limit(1)
+    .maybeSingle();
+  if (!sent) return false;
+  const owner = typed.find((r) => r.id === (sent as { flow_run_id: string }).flow_run_id);
+  return !!owner && owner.status !== "active" && owner.status !== "completed";
+}
+
+/**
+ * The flow a typed keyword should switch to while `current` is running:
+ * another active keyword flow that opted in with `interrupts_active_run`.
+ * A keyword of the current flow never switches (no duplicate run).
+ */
+function findInterruptingFlow(
+  activeFlows: FlowRow[],
+  current: FlowRow,
+  text: string,
+): FlowRow | null {
+  const matches = (flow: FlowRow) =>
+    flow.trigger_type === "keyword" &&
+    matchesKeywordTrigger(text, flow.trigger_config as KeywordTriggerConfig);
+  if (matches(current)) return null;
+  return (
+    activeFlows.find(
+      (f) =>
+        f.id !== current.id &&
+        !!f.entry_node_id &&
+        (f.trigger_config as KeywordTriggerConfig)?.interrupts_active_run === true &&
+        matches(f),
+    ) ?? null
+  );
+}
+
+async function loadActiveFlows(db: AdminClient, accountId: string): Promise<FlowRow[]> {
+  const { data, error } = await db
+    .from("flows")
+    .select("*")
+    .eq("account_id", accountId)
+    .eq("status", "active")
+    .order("created_at", { ascending: true });
+  return error || !data ? [] : (data as FlowRow[]);
 }
 
 async function findEntryFlow(
@@ -693,8 +782,11 @@ async function advanceFromNodeKey(
           caption: cfg.caption
             ? interpolateVars(cfg.caption, run.vars)
             : undefined,
-          filename: cfg.filename,
-        });
+          filename:
+              cfg.media_type === "document"
+                ? documentFilename(cfg.filename, cfg.media_url)
+                : undefined,
+          });
         await logEvent(db, run.id, "message_sent", node.node_key, {
           node_type: "send_media",
           media_type: cfg.media_type,
@@ -997,29 +1089,37 @@ export async function dispatchInboundToFlows(
       input.contactId,
     );
 
-    // Idempotency — only matters if there's already a run for this
-    // contact. For new runs, the partial unique index catches duplicate
-    // starts at INSERT time.
+    if (activeRun) ownedRunId = activeRun.id;
+    // Idempotency, with or without an active run: a redelivered message
+    // must not restart a flow that already finished.
+    const dupe = await isDuplicateInbound(
+      db,
+      input.accountId,
+      input.contactId,
+      input.message.meta_message_id,
+    );
+    if (dupe) {
+      return {
+        consumed: true,
+        flow_run_id: activeRun?.id,
+        outcome: "duplicate_inbound_ignored",
+      };
+    }
+
+    let live: {
+      run: FlowRunRow;
+      flow: FlowRow;
+      nodes: Map<string, FlowNodeRow>;
+      /** Candidates for a keyword switch; only loaded for typed text. */
+      others: FlowRow[];
+    } | null = null;
     if (activeRun) {
-      ownedRunId = activeRun.id;
-      const dupe = await isDuplicateInbound(
-        db,
-        input.accountId,
-        input.contactId,
-        input.message.meta_message_id,
-      );
-      if (dupe) {
-        return {
-          consumed: true,
-          flow_run_id: activeRun.id,
-          outcome: "duplicate_inbound_ignored",
-        };
-      }
       // One SELECT for the whole flow's nodes — advance loop is now
       // in-memory. See loadAllNodes.
-      const [runFlow, nodes] = await Promise.all([
+      const [runFlow, nodes, others] = await Promise.all([
         loadFlow(db, activeRun.flow_id),
         loadAllNodes(db, activeRun.flow_id),
+        input.message.kind === "text" ? loadActiveFlows(db, input.accountId) : [],
       ]);
       const now = new Date();
       const closure = closureForActiveRun({
@@ -1027,18 +1127,64 @@ export async function dispatchInboundToFlows(
         flow: runFlow,
         nodeKeys: nodes,
         now,
+        waitMinutes: nodes.get(activeRun.current_node_key ?? "")?.config
+          .reply_wait_minutes,
       });
       if (!closure) {
+        live = { run: activeRun, flow: runFlow!, nodes, others };
+      } else {
+        await closeActiveRun(db, activeRun, closure, now);
+        ownedRunId = null;
+      }
+    }
+
+    if (
+      input.message.kind === "interactive_reply" &&
+      input.message.context_message_id &&
+      (await isStaleReply(
+        db,
+        input.accountId,
+        input.contactId,
+        input.message.context_message_id,
+      ))
+    ) {
+      return { consumed: true, flow_run_id: live?.run.id, outcome: "stale_reply_ignored" };
+    }
+
+    if (live) {
+      const target =
+        input.message.kind === "text"
+          ? findInterruptingFlow(live.others, live.flow, input.message.text)
+          : null;
+      if (!target) {
         return handleReplyForActiveRun(
           db,
-          activeRun,
-          runFlow!,
+          live.run,
+          live.flow,
           input.message,
-          nodes,
+          live.nodes,
         );
       }
-      await closeActiveRun(db, activeRun, closure, now);
+      const targetNodes = await loadAllNodes(db, target.id);
+      const { data: cancelled } = await db
+        .from("flow_runs")
+        .update({
+          status: "cancelled",
+          ended_at: new Date().toISOString(),
+          end_reason: "switched_flow",
+        })
+        .eq("id", live.run.id)
+        .eq("status", "active")
+        .select("id");
+      if (!Array.isArray(cancelled) || cancelled.length !== 1) {
+        return lostReplyRace(db, live.run, live.run.current_node_key!);
+      }
+      await logEvent(db, live.run.id, "reply_received", live.run.current_node_key, {
+        meta_message_id: input.message.meta_message_id,
+        switched_to_flow_id: target.id,
+      });
       ownedRunId = null;
+      return startNewRun(db, target, input, targetNodes);
     }
 
     // No active run → look for a flow whose entry trigger matches.
