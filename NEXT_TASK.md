@@ -1,27 +1,31 @@
-# Next task — after the Coexistence safety deployment
+# Next task — after the imported-flows development milestone
 
-_Updated 2026-12-14. Session 4 (Coexistence safety layer) is **deployed**: VPS release `f6b3c5e`, production database at migration 072, smoke tests 12/12 PASS. Details: `PROJECT_STATUS.md` → "Session 4"._
+_Updated 2026-12-14. **Deployed:** VPS release `fc986d0`, production database at migration 072. The imported-flows milestone (migrations 073–074) is in the repository but **not deployed**. Details: `PROJECT_STATUS.md`._
 
 ## Current state
 | Where | State |
 |---|---|
-| GitHub `th01/setup-fixes` | Pushed (includes `2263a29`, `f6b3c5e`) |
+| GitHub `th01/setup-fixes` | Pushed, including the imported-flows milestone |
 | Prod Supabase | Migrations 001–072; test number `live`, not Coexistence, bot pause 720 min |
 | VPS (`crm.th01taalim.online`) | `current` → `releases/fc986d0`; previous `7cd04f8`, `f6b3c5e`, `40d629d` kept |
 | **Global kill switch** | **ON** (restored 2026-12-14 17:52 UTC after the live test). `WHATSAPP_OUTBOUND_ALLOWED_RECIPIENTS` = owner test number (kept as second layer). |
-| Dev Supabase (`th01-crm-dev`) | Migrations 001–072, test number, used by the local `.env.local` |
+| Dev Supabase (`th01-crm-dev`) | Migrations 001–074, test number, used by the local `.env.local` |
 | Backup before the deploy | `/var/backups/th01-crm/daily/th01-crm-2026-12-14-16-32.tar.gz` + PC copy in `%USERPROFILE%\th01-crm-backups\` |
 | Commercial WABA | **Connected receive-only since 2026-12-14 17:10 UTC**: our app subscribed alongside Garean, separate workspace, shadow mode, media copying off, kill switch ON. Inbound + phone echoes verified. |
 | Garean | Untouched, still subscribed |
 
-## 0. Flow engine phase (development only, committed locally, not pushed or deployed) — 2026-12-14
-- Engine: keyword switch (opt-in `interrupts_active_run`), stale-tap rejection, per-node `reply_wait_minutes`, exact/contains in the builder, document filename extension, redelivery guard without an active run, 25 MB flow documents.
-- Migration `073_flow_reply_windows_and_media.sql`: **applied to DEV** (owner-approved) and verified (per-node sweep, anon denied, flow-media 25 MB). **Not applied to production**; for production: migration before code, as usual.
-- Documents from our buckets are uploaded to Meta and sent by media id (`meta-media-cache.ts`, in memory, 25-day reuse); verified on the Meta test number with `/messages` intercepted.
-- Tests: 2104/2104; dev end-to-end with real webhook route + dev DB (sends intercepted) passed. Real delivery to a handset not tested (needs owner approval).
-- Both imported drafts stay **draft**.
+## Imported sales flows — development milestone closed (2026-12-14)
+Results and limitations: `PROJECT_STATUS.md` → "Development milestone". Both flows are **draft** in development; the test number's webhook is back to the app default. Nothing was deployed.
 
-## 1. Owner check with the test handset (recommended next, ~10 min)
+Next, in order:
+1. Handset test of the untested EPS paths: direct-purchase button, then the Attijari, BMCE, Cash Plus and AUTRE BANK options.
+2. Run the fallback path against a database without `074`.
+3. Owner decision on production. If approved: apply `073` then `074` (dry run first, before the code), deploy with the kill switch ON, then import the flows as drafts. Activation is a separate approval.
+4. Measure reply time on the server before optimising further.
+
+Restarting a handset test needs owner approval: it redirects the test number's webhook to this PC (webhook path only) and activates the drafts in development; undo both afterwards.
+
+## 1. Owner check with the test handset (earlier list; takeover and Resume bots passed 2026-12-14, shadow mode not rechecked)
 Not done by Claude (it would deliver real messages to the owner's phone):
 1. From the allow-listed test phone, write to the Meta test number → message appears in the inbox.
 2. Reply from the inbox → delivered; banner **"Bots paused until …"** appears; **Resume bots** clears it.

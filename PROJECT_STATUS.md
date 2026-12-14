@@ -1,6 +1,6 @@
 # TH01 CRM — Project Status
 
-_Last updated: 2026-12-14 (session 4: Coexistence safety layer, deployed). Stable checkpoint: tag `v0.1-stable` (commit `f771d79`) on branch `th01/setup-fixes`; **deployed commit `f6b3c5e`** (previous release `40d629d` kept on the VPS for rollback). Production database at migration 072._
+_Last updated: 2026-12-14 (development milestone: imported sales flows). Stable checkpoint: tag `v0.1-stable` (commit `f771d79`) on branch `th01/setup-fixes`; **deployed release `fc986d0`**. Production database at migration 072; development at 074._
 
 TH01 CRM is an internal WhatsApp CRM for TH01 Taalim, a fork of [WACRM](https://github.com/ArnasDon/wacrm) (MIT licence, kept).
 Goal: replace Garean (300 MAD/month) with 0 MAD setup and ≤ 50 MAD/month hosting.
@@ -15,6 +15,38 @@ Goal: replace Garean (300 MAD/month) with 0 MAD setup and ≤ 50 MAD/month hosti
 - Do not modify global Git config. Repo-local identity: `TH01 Taalim` + GitHub noreply email.
 
 ---
+
+## Development milestone: imported sales flows (2026-12-14, not deployed)
+
+Built and tested on the development database and the Meta test number only. Production is unchanged.
+
+### What is in the code
+- Flow engine: keyword switch between products, stale-button rejection, per-node reply wait, exact/contains keyword match, document filename, redelivery guard, 25 MB flow documents.
+- Documents from our storage are uploaded to Meta and sent by media id, and pre-uploaded for active flows.
+- Faster reply path: database functions replace most sequential queries. Takeover, shadow mode and the 24-hour window are re-read in the same transaction that reserves a send; kill switch and allowlist are still checked first in the app.
+- Migrations `073` and `074`: **applied to development only**.
+- Two flows (MIHANI, EPS PRIMAIRE) exist in the development database as **drafts**. They are not in the repository and not in production.
+
+### Automated results
+- Typecheck, production build and 2111 / 2111 tests pass; lint of the changed files has no errors (one unused-import warning).
+- `outbound_gate` agrees with the application's guard rules in 192 / 192 combinations; concurrency checks pass (loop limit, duplicate delivery, single run start, double tap); anonymous access to the new functions is refused.
+
+### Handset results (Meta test number)
+| Test | Result |
+|---|---|
+| MIHANI preview PDF and all five payment paths | PASS |
+| EPS preview PDF, then first payment option | PASS |
+| Product switching, repeated keyword, old buttons | PASS |
+| Human takeover from the CRM inbox, then Resume bots | PASS |
+| EPS direct-purchase button and the other four EPS payment options | **Not tested** |
+
+### Speed
+| 20 replayed requests (time until the send is handed to Meta) | Median before → after | P95 before → after | Database round trips |
+|---|---|---|---|
+| Button tap | 1902 → 636 ms | 2076 → 984 ms | 12 → 4 |
+| Keyword with PDF | 2160 → 700 ms | 2341 → 1206 ms | 15 → 5 |
+
+Measured from the development PC with the send intercepted. On real handset taps the app took about 1.5–1.8 s and Meta about 1.3 s more to accept. The gap with the replay has not been traced. **The targets (under 500 ms internal, under 1 s dispatch) are not met in real use**, and the server has not been measured.
 
 ## 1. Completed and tested
 
@@ -203,6 +235,13 @@ Measured CPU on Cloudflare: webhook 3–6 ms; health 5–9 ms; login page 32–2
 - On this PC (~12 GB RAM, often <2 GB free) the dev server was killed for low memory; prefer the production build for long WhatsApp tests.
 - Pre-existing upstream lint warnings in `contact-sidebar.tsx`.
 - Test data in the database (TEST flow, TEST automations, test tags, test contact) is intentionally kept. Remove it or deactivate it before real use.
+- **Imported flows milestone, open points:**
+  - EPS direct purchase and four of the five EPS payment options were not tested on a handset.
+  - Takeover from the WhatsApp Business phone app was not retested with the new code (the test number is not linked to the app).
+  - The fallback to the previous queries when `074` is absent has not been run against a database without it.
+  - Migration `073` also raises the flow document limit; production keeps the old limit until it is applied, and one preview PDF is larger than that.
+  - Media ids are cached in memory only: after a restart the documents are uploaded again.
+  - Reply speed misses the target (see the milestone section).
 - **Session 4 (Coexistence), open points:**
   - The `smb_message_echoes` parser follows Meta's documented format and has only seen simulated payloads; confirm on the real shared number while it is in **shadow mode**.
   - `history` (chat history import), `smb_app_state_sync` (contact sync) and `account_update` are logged, not processed. Contacts saved only on the phone appear in the CRM when they first message.
@@ -216,6 +255,7 @@ Measured CPU on Cloudflare: webhook 3–6 ms; health 5–9 ms; login page 32–2
   - A real phone-to-phone check with the allow-listed test handset (owner's phone) was not done; the smoke tests used a fictional recipient so nothing was delivered.
 
 ## 6. Next steps (in order)
+-1. Imported flows: finish the untested EPS paths, then decide on production (migrations `073` and `074`, code, flow import, activation), each only with owner approval. See `NEXT_TASK.md`.
 0. ~~Session 4 deployment~~ — done 2026-12-14. Next: owner's hands-on check with the test handset, then the commercial-number decision (see `NEXT_TASK.md`).
 0c. **2026-12-14 17:00 UTC — release `7cd04f8` deployed, global kill switch ON.** Production checks 8/8 PASS (simulated signed webhooks, fictional recipient, data cleaned up): with the kill switch the TEST flow's reply was blocked before Meta (journal `BLOCKED kill_switch origin=flow`); in shadow mode an "EPS" message was stored with no flow run, no automation, no send attempt (journal: receive-only skip), and a phone echo was mirrored. AI is not configured in production, so it was not exercised live; it sits behind the same gate. Not subscribed to the commercial account.
 0f. **2026-12-14 17:52 UTC — controlled LIVE test PASSED and CLOSED** (release `fc986d0`): from the owner's phone, flow text, buttons, PDF, delayed automation, CRM manual message and Business-app takeover all worked; 0 sends to any other recipient; Garean untouched. Live cancellation of a pending follow-up was not exercised (tag already applied); it is covered by tests. Kill switch ON again, TH01TEST deactivated, allowlist kept. Details: `NEXT_TASK.md` §3.
