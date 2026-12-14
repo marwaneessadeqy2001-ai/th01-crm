@@ -358,6 +358,20 @@ export interface DispatchInboundInput {
   contactId: string;
   conversationId: string;
   message: ParsedInbound;
+  /** Already loaded with the inbound message (migration 074). */
+  context?: FlowContext;
+}
+
+/** What `flow_context()` returns: everything needed to decide a reply. */
+export interface FlowContext {
+  /** Every run of the contact, newest first. */
+  runs: FlowRunRow[];
+  duplicate: boolean;
+  /** Run whose prompt the customer replied to, if any. */
+  prompt_run_id: string | null;
+  /** Active flows (oldest first) plus the active run's flow. */
+  flows: FlowRow[];
+  nodes: FlowNodeRow[];
 }
 
 export interface DispatchInboundResult {

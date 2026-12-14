@@ -1,3 +1,4 @@
+import { prewarmFlowMedia } from '@/lib/whatsapp/prewarm-media'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
@@ -137,6 +138,8 @@ export async function POST(
       console.error('[flows] cancel active runs failed:', runsErr.message)
     }
   }
+
+  if (status === 'active') void prewarmFlowMedia({ flowId: id })
 
   return NextResponse.json({ flow: updated })
 }

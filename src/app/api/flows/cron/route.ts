@@ -1,3 +1,4 @@
+import { prewarmFlowMedia } from '@/lib/whatsapp/prewarm-media'
 import { timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/flows/admin-client'
@@ -87,6 +88,9 @@ export async function GET(request: Request) {
 
     if (rows.length < TIMEOUT_SWEEP_PAGE_SIZE || sweptThisPage === 0) break
   }
+
+  // Not awaited: a first upload of a large file must not delay the sweep.
+  void prewarmFlowMedia()
 
   return NextResponse.json({ swept })
 }

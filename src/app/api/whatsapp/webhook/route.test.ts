@@ -19,6 +19,9 @@ const h = vi.hoisted(() => ({
     conversation: { id: 'conv-1', unread_count: 0, account_id: 'acc-1' },
     upsertCalls: [] as { row: Record<string, unknown>; options: unknown }[],
     rpcCalls: [] as { name: string; args: Record<string, unknown> }[],
+    /** What `inbound_ingest` returns; null = it cannot take the fast path. */
+    ingestResult: null as Record<string, unknown> | null,
+    ingestCalls: [] as Record<string, unknown>[],
     afterCallbacks: [] as (() => Promise<void> | void)[],
     automationStarted: 0,
     automationCompleted: 0,
@@ -235,6 +238,10 @@ vi.mock('@supabase/supabase-js', () => ({
       }
     },
     rpc: (name: string, args: Record<string, unknown>) => {
+      if (name === 'inbound_ingest') {
+        h.state.ingestCalls.push(args)
+        return Promise.resolve({ data: h.state.ingestResult, error: null })
+      }
       h.state.rpcCalls.push({ name, args })
       return Promise.resolve({ data: null, error: null })
     },
@@ -391,6 +398,8 @@ beforeEach(() => {
   h.state.conversation = { id: 'conv-1', unread_count: 0, account_id: 'acc-1' }
   h.state.upsertCalls = []
   h.state.rpcCalls = []
+  h.state.ingestResult = null
+  h.state.ingestCalls = []
   h.state.afterCallbacks = []
   h.state.automationStarted = 0
   h.state.automationCompleted = 0
@@ -503,6 +512,57 @@ describe('inbound webhook: atomic unread bump (#369)', () => {
       name: 'bump_conversation_on_inbound',
       args: { p_conversation_id: 'conv-1' },
     })
+  })
+})
+
+describe('inbound webhook: fast path (migration 074)', () => {
+  const context = { runs: [], duplicate: false, prompt_run_id: null, flows: [], nodes: [] }
+  const ingested = (over: Record<string, unknown> = {}) => ({
+    fast: true,
+    duplicate: false,
+    contact: { id: 'contact-1', name: 'Ada', phone: '15551230000' },
+    conversation_id: 'conv-1',
+    first_inbound: false,
+    bot_paused_until: null,
+    outbound_mode: 'live',
+    context,
+    ...over,
+  })
+
+  it('takes the stored message from the database function and dispatches with its context', async () => {
+    h.state.ingestResult = ingested()
+
+    await runWebhook()
+
+    expect(h.state.ingestCalls).toHaveLength(1)
+    expect(h.state.upsertCalls).toHaveLength(0)
+    expect(h.state.rpcCalls).toHaveLength(0)
+    expect(h.dispatchInboundToFlows).toHaveBeenCalledWith(
+      expect.objectContaining({ contactId: 'contact-1', conversationId: 'conv-1', context }),
+    )
+  })
+
+  it('a redelivery does nothing', async () => {
+    h.state.ingestResult = { fast: true, duplicate: true }
+
+    await runWebhook()
+
+    expect(h.dispatchInboundToFlows).not.toHaveBeenCalled()
+    expect(h.runAutomationsForTrigger).not.toHaveBeenCalled()
+    expect(h.dispatchWebhookEvent).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a human takeover', { bot_paused_until: '2999-01-01T00:00:00Z' }],
+    ['shadow mode', { outbound_mode: 'shadow' }],
+  ])('runs no bot during %s', async (_label, state) => {
+    h.state.ingestResult = ingested(state)
+
+    await runWebhook()
+
+    expect(h.dispatchInboundToFlows).not.toHaveBeenCalled()
+    expect(h.runAutomationsForTrigger).not.toHaveBeenCalled()
+    expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled()
   })
 })
 

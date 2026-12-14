@@ -30,8 +30,14 @@ export interface ResolvedMediaId {
   forget(): void
 }
 
-const cache = new Map<string, { id: string; expiresAt: number }>()
-const uploading = new Map<string, Promise<string>>()
+// On globalThis so that every route bundle in the server shares one cache.
+const shared = globalThis as typeof globalThis & {
+  __metaMedia?: {
+    cache: Map<string, { id: string; expiresAt: number }>
+    uploading: Map<string, Promise<string>>
+  }
+}
+const { cache, uploading } = (shared.__metaMedia ??= { cache: new Map(), uploading: new Map() })
 
 /** Forget every cached id: the next send of each file uploads it again. */
 export function clearMetaMediaCache(): void {

@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 
-import type { OutboundPolicyStore } from './outbound-guard'
+import { LOOP_MAX_AUTOMATED_SENDS, LOOP_WINDOW_MS, WINDOW_MS, type OutboundPolicyStore } from './outbound-guard'
 
 let client: SupabaseClient | null = null
 
@@ -20,6 +20,29 @@ function digits(v: string): string {
 
 export function supabaseOutboundPolicyStore(): OutboundPolicyStore {
   return {
+    async gate(args) {
+      const { data, error } = await admin().rpc('outbound_gate', {
+        p_phone_number_id: args.phoneNumberId,
+        p_conversation_id: args.conversationId,
+        p_recipient: args.recipient,
+        p_origin: args.origin,
+        p_message_type: args.messageType,
+        p_preview: args.preview,
+        p_test_recipient: args.testRecipient,
+        p_automated: args.automated,
+        p_window_exempt: args.windowExempt,
+        p_window_seconds: WINDOW_MS / 1000,
+        p_loop_window_seconds: LOOP_WINDOW_MS / 1000,
+        p_loop_max: LOOP_MAX_AUTOMATED_SENDS,
+      })
+      // PGRST202: migration 074 is not applied. Anything else fails closed.
+      if (error?.code === 'PGRST202') return null
+      if (error) throw new Error(error.message)
+      if (!data) return null
+      const r = data as { allowed: boolean; reason: never; audit_id?: number }
+      return { allowed: r.allowed === true, reason: r.reason ?? null, auditId: r.audit_id ?? null }
+    },
+
     async loadConfig(phoneNumberId) {
       const { data, error } = await admin()
         .from('whatsapp_config')

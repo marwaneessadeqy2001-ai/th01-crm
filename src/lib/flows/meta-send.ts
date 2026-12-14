@@ -1,3 +1,4 @@
+import { engineTargetFor } from '@/lib/whatsapp/engine-target'
 import {
   sendInteractiveButtons,
   sendInteractiveList,
@@ -34,6 +35,9 @@ export async function loadAccountMetaCredentials(
   db: ReturnType<typeof supabaseAdmin>,
   accountId: string,
 ): Promise<{ phoneNumberId: string; accessToken: string }> {
+  const known = engineTargetFor(accountId)
+  if (known) return known.credentials
+
   const { data: config, error: configErr } = await db
     .from('whatsapp_config')
     .select('phone_number_id, access_token')
@@ -83,9 +87,12 @@ async function engineSendBaseInner(
 ): Promise<{ whatsapp_message_id: string }> {
   const db = supabaseAdmin()
 
-  const recipient = await resolveEngineRecipient(db, args)
-
-  const creds = await loadAccountMetaCredentials(db, args.accountId)
+  // Independent reads, so run them together. The outbound guard re-reads
+  // its own safety facts just before the send.
+  const [recipient, creds] = await Promise.all([
+    resolveEngineRecipient(db, args),
+    loadAccountMetaCredentials(db, args.accountId),
+  ])
 
   const waMessageId = await sendWithPhoneVariants(
     db,

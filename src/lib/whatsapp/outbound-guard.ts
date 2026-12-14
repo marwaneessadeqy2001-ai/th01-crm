@@ -216,6 +216,22 @@ export function isAllowlistedRecipient(raw: string | null | undefined, env: Node
 // ------------------------------------------------------------
 
 export interface OutboundPolicyStore {
+  /**
+   * Fresh shadow / takeover / window / loop check plus reservation in one
+   * transaction (migration 074). Null means "cannot decide here": the
+   * guard then loads the facts itself.
+   */
+  gate?(args: {
+    phoneNumberId: string
+    conversationId: string
+    recipient: string | null
+    origin: OutboundOrigin
+    messageType: string
+    preview: string | null
+    testRecipient: boolean
+    automated: boolean
+    windowExempt: boolean
+  }): Promise<{ allowed: boolean; reason: OutboundBlockReason | null; auditId: string | number | null } | null>
   loadConfig(phoneNumberId: string): Promise<{ accountId: string; outboundMode: 'live' | 'shadow' } | null>
   loadConversation(args: {
     accountId: string
@@ -353,6 +369,34 @@ export async function enforceOutboundPolicy(envelope: OutboundEnvelope): Promise
   const store = await resolveStore()
   if (!store) return NOOP_SEND
 
+  if (store.gate && ctx.conversationId && messageType !== 'status') {
+    let gated: Awaited<ReturnType<NonNullable<OutboundPolicyStore['gate']>>>
+    try {
+      gated = await store.gate({
+        phoneNumberId,
+        conversationId: ctx.conversationId,
+        recipient,
+        origin: ctx.origin,
+        messageType,
+        preview: envelopePreview(body),
+        testRecipient,
+        automated: AUTOMATED_ORIGINS.has(ctx.origin),
+        windowExempt: isWindowExempt(messageType),
+      })
+    } catch (err) {
+      console.error('[outbound-guard] BLOCKED policy_unavailable:', err instanceof Error ? err.message : err)
+      throw new OutboundBlockedError('policy_unavailable')
+    }
+    if (gated) {
+      if (!gated.allowed) {
+        const reason = gated.reason ?? 'policy_unavailable'
+        console.warn(`[outbound-guard] BLOCKED ${reason} origin=${ctx.origin} type=${messageType}`)
+        throw new OutboundBlockedError(reason)
+      }
+      return enforcedSend(store, gated.auditId)
+    }
+  }
+
   const now = Date.now()
 
   let config: Awaited<ReturnType<OutboundPolicyStore['loadConfig']>>
@@ -428,7 +472,10 @@ export async function enforceOutboundPolicy(envelope: OutboundEnvelope): Promise
     throw new OutboundBlockedError('loop_breaker')
   }
 
-  const auditId = reservation.auditId
+  return enforcedSend(store, reservation.auditId)
+}
+
+function enforcedSend(store: OutboundPolicyStore, auditId: string | number | null): EnforcedSend {
   const finalize = (outcome: 'sent' | 'failed', reason: string | null) =>
     auditId == null
       ? Promise.resolve()

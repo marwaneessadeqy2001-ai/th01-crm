@@ -8,6 +8,7 @@ import {
   type WaSendTarget,
 } from '@/lib/whatsapp/wa-identity';
 import { assertConversationInAccount } from '@/lib/whatsapp/conversation-scope';
+import { engineTargetFor } from '@/lib/whatsapp/engine-target';
 import { getT } from '@/lib/i18n/translate';
 
 const t = getT('LibErrors');
@@ -34,18 +35,31 @@ export async function resolveEngineRecipient(
 ): Promise<EngineRecipient> {
   // Service-role client bypasses RLS: scope by account_id (migration 017)
   // so nobody can send to another tenant's contact.
-  const { data: contact, error: contactErr } = await db
-    .from('contacts')
-    .select('id, phone, wa_user_id')
-    .eq('id', args.contactId)
-    .eq('account_id', args.accountId)
-    .maybeSingle();
+  // Already loaded, account-scoped, by the webhook that is replying.
+  const known = engineTargetFor(args.accountId);
+  if (known && known.contact.id === args.contactId && known.conversationId === args.conversationId) {
+    const target = resolveContactSendTarget(known.contact);
+    if (target) return { contact: known.contact, sendTarget: target };
+  }
+
+  // The conversation is scoped the same way (GHSA-m4fx-g6pr-hrw8). Both
+  // checks must pass before anything is sent.
+  const [{ data: contact, error: contactErr }, conversationError] = await Promise.all([
+    db
+      .from('contacts')
+      .select('id, phone, wa_user_id')
+      .eq('id', args.contactId)
+      .eq('account_id', args.accountId)
+      .maybeSingle(),
+    assertConversationInAccount(db, args.conversationId, args.accountId).then(
+      () => null,
+      (err: unknown) => err,
+    ),
+  ]);
   if (contactErr || !contact) {
     throw new Error(t('send.contactNotFound'));
   }
-
-  // Same for the conversation (GHSA-m4fx-g6pr-hrw8).
-  await assertConversationInAccount(db, args.conversationId, args.accountId);
+  if (conversationError) throw conversationError;
 
   // Phone number, or the business-scoped user ID if Meta gave none (#519).
   const sendTarget = resolveContactSendTarget(contact);
@@ -91,6 +105,7 @@ export async function sendWithPhoneVariants(
       .from('contacts')
       .update({ phone: workingPhone })
       .eq('id', contact.id);
+    contact.phone = workingPhone;
   }
 
   return waMessageId;

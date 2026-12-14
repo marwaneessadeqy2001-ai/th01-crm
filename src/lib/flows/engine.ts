@@ -243,33 +243,27 @@ export function evaluateConditionPredicate(args: {
 
 type AdminClient = ReturnType<typeof supabaseAdmin>;
 
-async function loadActiveRunForContact(
+/**
+ * Every run this contact has had in this account, newest first. One read
+ * serves the active run, the redelivery check and the stale-tap check.
+ * Bounded by how many flows the customer has been through.
+ */
+async function loadContactRuns(
   db: AdminClient,
   accountId: string,
   contactId: string,
-): Promise<FlowRunRow | null> {
-  // The partial unique index `idx_one_active_run_per_contact` was
-  // rebuilt in migration 017 over `(account_id, contact_id)` — so
-  // "two active runs for one contact in one account" is impossible
-  // by design. But a future migration glitch or manual SQL could
-  // create one, and .maybeSingle() throws on >1 row — which would
-  // kill dispatch for that contact's webhook entirely. .limit(1) is
-  // forgiving: pick the newest, let the cron sweep clean up the
-  // stale one.
+): Promise<FlowRunRow[]> {
   const { data, error } = await db
     .from("flow_runs")
     .select("*")
     .eq("account_id", accountId)
     .eq("contact_id", contactId)
-    .eq("status", "active")
-    .order("started_at", { ascending: false })
-    .limit(1);
+    .order("started_at", { ascending: false });
   if (error) {
-    console.error("[flows] loadActiveRunForContact error:", error.message);
-    return null;
+    console.error("[flows] loadContactRuns error:", error.message);
+    return [];
   }
-  const rows = (data as FlowRunRow[] | null) ?? [];
-  return rows[0] ?? null;
+  return (data as FlowRunRow[] | null) ?? [];
 }
 
 async function loadFlow(
@@ -346,20 +340,10 @@ async function logEvent(
  */
 async function isDuplicateInbound(
   db: AdminClient,
-  accountId: string,
-  contactId: string,
+  runIds: string[],
   metaMessageId: string,
 ): Promise<boolean> {
-  // Fetch ALL run ids for this contact in this account (active +
-  // historical). Bounded by how many flows the customer has been
-  // through — small.
-  const { data: runs } = await db
-    .from("flow_runs")
-    .select("id")
-    .eq("account_id", accountId)
-    .eq("contact_id", contactId);
-  if (!runs?.length) return false;
-  const runIds = runs.map((r) => (r as { id: string }).id);
+  if (!runIds.length) return false;
 
   const { count } = await db
     .from("flow_run_events")
@@ -376,30 +360,21 @@ async function isDuplicateInbound(
  * advance, restart or trigger anything. Prompts of active and completed
  * runs, and messages no flow sent, are not stale.
  */
-async function isStaleReply(
+async function findPromptRunId(
   db: AdminClient,
-  accountId: string,
-  contactId: string,
+  runIds: string[],
   contextMessageId: string,
-): Promise<boolean> {
-  const { data: runs } = await db
-    .from("flow_runs")
-    .select("id, status")
-    .eq("account_id", accountId)
-    .eq("contact_id", contactId);
-  if (!runs?.length) return false;
-  const typed = runs as Array<{ id: string; status: FlowRunRow["status"] }>;
+): Promise<string | null> {
+  if (!runIds.length) return null;
   const { data: sent } = await db
     .from("flow_run_events")
     .select("flow_run_id")
-    .in("flow_run_id", typed.map((r) => r.id))
+    .in("flow_run_id", runIds)
     .eq("event_type", "message_sent")
     .filter("payload->>whatsapp_message_id", "eq", contextMessageId)
     .limit(1)
     .maybeSingle();
-  if (!sent) return false;
-  const owner = typed.find((r) => r.id === (sent as { flow_run_id: string }).flow_run_id);
-  return !!owner && owner.status !== "active" && owner.status !== "completed";
+  return (sent as { flow_run_id: string } | null)?.flow_run_id ?? null;
 }
 
 /**
@@ -442,6 +417,7 @@ async function findEntryFlow(
   accountId: string,
   message: ParsedInbound,
   isFirstInbound: boolean,
+  preloaded?: FlowRow[],
 ): Promise<FlowRow | null> {
   // A tap used to be rejected outright here, on the reasoning that
   // interactive replies are responses to existing prompts. That holds
@@ -456,15 +432,17 @@ async function findEntryFlow(
   // Pull all active flows for this account. Active set is bounded
   // (the builder discourages double-trigger overlap; partial index
   // makes the lookup index-supported).
-  const { data: flows, error } = await db
-    .from("flows")
-    .select("*")
-    .eq("account_id", accountId)
-    .eq("status", "active")
-    .order("created_at", { ascending: true });
-  if (error || !flows) return null;
-
-  const typed = flows as FlowRow[];
+  let typed = preloaded;
+  if (!typed) {
+    const { data: flows, error } = await db
+      .from("flows")
+      .select("*")
+      .eq("account_id", accountId)
+      .eq("status", "active")
+      .order("created_at", { ascending: true });
+    if (error || !flows) return null;
+    typed = flows as FlowRow[];
+  }
   for (const flow of typed) {
     if (flow.trigger_type === "keyword") {
       const cfg = flow.trigger_config as KeywordTriggerConfig;
@@ -719,6 +697,21 @@ async function advanceFromNodeKey(
   startNodeKey: string,
   nodes: Map<string, FlowNodeRow>,
 ): Promise<{ outcome: "advanced" | "completed" | "handed_off" }> {
+  const timeline: Promise<void>[] = [];
+  try {
+    return await advanceNodes(db, run, startNodeKey, nodes, timeline);
+  } finally {
+    await Promise.all(timeline);
+  }
+}
+
+async function advanceNodes(
+  db: AdminClient,
+  run: FlowRunRow,
+  startNodeKey: string,
+  nodes: Map<string, FlowNodeRow>,
+  timeline: Promise<void>[],
+): Promise<{ outcome: "advanced" | "completed" | "handed_off" }> {
   let currentKey: string | null = startNodeKey;
   for (let safety = 0; safety < MAX_NODES_PER_ADVANCE; safety += 1) {
     if (!currentKey) {
@@ -736,9 +729,9 @@ async function advanceFromNodeKey(
       await endRun(db, run.id, "failed", "node_not_found");
       return { outcome: "completed" };
     }
-    await logEvent(db, run.id, "node_entered", node.node_key, {
+    timeline.push(logEvent(db, run.id, "node_entered", node.node_key, {
       node_type: node.node_type,
-    });
+    }));
 
     if (node.node_type === "start") {
       currentKey = (node.config as unknown as StartNodeConfig).next_node_key;
@@ -868,10 +861,10 @@ async function advanceFromNodeKey(
       }
       currentKey =
         branch === "true" ? cfg.true_next : cfg.false_next;
-      await logEvent(db, run.id, "node_entered", node.node_key, {
+      timeline.push(logEvent(db, run.id, "node_entered", node.node_key, {
         condition_result: branch,
         advancing_to: currentKey,
-      });
+      }));
       continue;
     }
     if (node.node_type === "set_tag") {
@@ -1083,21 +1076,38 @@ export async function dispatchInboundToFlows(
   const db = supabaseAdmin();
   let ownedRunId: string | null = null;
   try {
-    const activeRun = await loadActiveRunForContact(
-      db,
-      input.accountId,
-      input.contactId,
-    );
+    const ctx = input.context;
+    const runs = ctx?.runs ?? (await loadContactRuns(db, input.accountId, input.contactId));
+    const nodesOf = async (flowId: string): Promise<Map<string, FlowNodeRow>> =>
+      ctx
+        ? new Map(ctx.nodes.filter((n) => n.flow_id === flowId).map((n) => [n.node_key, n]))
+        : loadAllNodes(db, flowId);
+    const activeFlows = ctx?.flows.filter((f) => f.status === "active");
+    const runIds = runs.map((r) => r.id);
+    const activeRun = runs.find((r) => r.status === "active") ?? null;
 
     if (activeRun) ownedRunId = activeRun.id;
-    // Idempotency, with or without an active run: a redelivered message
-    // must not restart a flow that already finished.
-    const dupe = await isDuplicateInbound(
-      db,
-      input.accountId,
-      input.contactId,
-      input.message.meta_message_id,
-    );
+    // Independent reads, fetched together.
+    const contextId =
+      input.message.kind === "interactive_reply"
+        ? input.message.context_message_id
+        : undefined;
+    const [dupe, promptRunId, runFlow, runNodes, others] = await Promise.all([
+      // Idempotency, with or without an active run: a redelivered message
+      // must not restart a flow that already finished.
+      ctx ? ctx.duplicate : isDuplicateInbound(db, runIds, input.message.meta_message_id),
+      ctx ? ctx.prompt_run_id : contextId ? findPromptRunId(db, runIds, contextId) : null,
+      !activeRun
+        ? null
+        : ctx
+          ? (ctx.flows.find((f) => f.id === activeRun.flow_id) ?? null)
+          : loadFlow(db, activeRun.flow_id),
+      // One SELECT for the whole flow's nodes — advance loop is in-memory.
+      activeRun ? nodesOf(activeRun.flow_id) : null,
+      activeRun && input.message.kind === "text"
+        ? (activeFlows ?? loadActiveFlows(db, input.accountId))
+        : [],
+    ]);
     if (dupe) {
       return {
         consumed: true,
@@ -1113,14 +1123,10 @@ export async function dispatchInboundToFlows(
       /** Candidates for a keyword switch; only loaded for typed text. */
       others: FlowRow[];
     } | null = null;
+    // A run closed below no longer counts as open for the stale-tap check.
+    let closedRunId: string | null = null;
     if (activeRun) {
-      // One SELECT for the whole flow's nodes — advance loop is now
-      // in-memory. See loadAllNodes.
-      const [runFlow, nodes, others] = await Promise.all([
-        loadFlow(db, activeRun.flow_id),
-        loadAllNodes(db, activeRun.flow_id),
-        input.message.kind === "text" ? loadActiveFlows(db, input.accountId) : [],
-      ]);
+      const nodes = runNodes!;
       const now = new Date();
       const closure = closureForActiveRun({
         run: activeRun,
@@ -1134,19 +1140,20 @@ export async function dispatchInboundToFlows(
         live = { run: activeRun, flow: runFlow!, nodes, others };
       } else {
         await closeActiveRun(db, activeRun, closure, now);
+        closedRunId = activeRun.id;
         ownedRunId = null;
       }
     }
 
+    // A tap on a prompt sent by a run that was since cancelled, switched
+    // away from, timed out, failed or taken over by a person must not
+    // advance, restart or trigger anything. Prompts of active and
+    // completed runs, and messages no flow sent, are not stale.
+    const promptRun = runs.find((r) => r.id === promptRunId);
     if (
-      input.message.kind === "interactive_reply" &&
-      input.message.context_message_id &&
-      (await isStaleReply(
-        db,
-        input.accountId,
-        input.contactId,
-        input.message.context_message_id,
-      ))
+      promptRun &&
+      (promptRun.id === closedRunId ||
+        (promptRun.status !== "active" && promptRun.status !== "completed"))
     ) {
       return { consumed: true, flow_run_id: live?.run.id, outcome: "stale_reply_ignored" };
     }
@@ -1165,7 +1172,7 @@ export async function dispatchInboundToFlows(
           live.nodes,
         );
       }
-      const targetNodes = await loadAllNodes(db, target.id);
+      const targetNodes = await nodesOf(target.id);
       const { data: cancelled } = await db
         .from("flow_runs")
         .update({
@@ -1193,11 +1200,12 @@ export async function dispatchInboundToFlows(
       input.accountId,
       input.message,
       input.isFirstInboundMessage,
+      activeFlows,
     );
     if (!flow || !flow.entry_node_id) {
       return { consumed: false, outcome: "no_match" };
     }
-    const nodes = await loadAllNodes(db, flow.id);
+    const nodes = await nodesOf(flow.id);
     return startNewRun(db, flow, input, nodes);
   } catch (err) {
     console.error(
@@ -1225,12 +1233,27 @@ async function handleReplyForActiveRun(
   // table. Length is enough for "did they actually reply?" debugging;
   // for the captured value itself, the `node_entered` event already
   // records `captured_key` + `captured_length` after the var is stored.
-  await logEvent(db, run.id, "reply_received", run.current_node_key, {
+  // Written while the run advances; awaited before returning.
+  const received = logEvent(db, run.id, "reply_received", run.current_node_key, {
     meta_message_id: message.meta_message_id,
     reply_kind: message.kind,
     reply_id: message.kind === "interactive_reply" ? message.reply_id : null,
     text_length: message.kind === "text" ? message.text.length : null,
   });
+  try {
+    return await handleLoggedReply(db, run, flow, message, nodes);
+  } finally {
+    await received;
+  }
+}
+
+async function handleLoggedReply(
+  db: AdminClient,
+  run: FlowRunRow,
+  flow: FlowRow,
+  message: ParsedInbound,
+  nodes: Map<string, FlowNodeRow>,
+): Promise<DispatchInboundResult> {
 
   const currentNode = nodes.get(run.current_node_key!)!;
 
@@ -1407,58 +1430,76 @@ async function startNewRun(
   // INSERT — partial unique index `idx_one_active_run_per_contact`
   // catches concurrent inserts with 23505. We catch and return as
   // consumed:true (the parallel webhook handles it).
-  const { data: inserted, error: insErr } = await db
-    .from("flow_runs")
-    .insert({
-      flow_id: flow.id,
-      // Tenancy: NOT NULL post-017. The partial unique index
-      // `idx_one_active_run_per_contact` is over (account_id,
-      // contact_id) WHERE status='active', so two accounts sharing
-      // a contact phone number each run their own flows independently.
-      account_id: flow.account_id,
-      // Audit: preserves the flow's author on the run row for log
-      // attribution.
-      user_id: flow.user_id,
-      contact_id: input.contactId,
-      conversation_id: input.conversationId,
-      status: "active",
-      current_node_key: flow.entry_node_id,
-    })
-    .select("*")
-    .maybeSingle();
-  if (insErr) {
-    // 23505 = unique_violation → another webhook is starting the run.
-    const msg = insErr.message ?? "";
-    if (msg.includes("23505") || msg.includes("duplicate key")) {
-      return { consumed: true, outcome: "duplicate_inbound_ignored" };
+  let run: FlowRunRow;
+  let counted: Promise<void> = Promise.resolve();
+  // Run, 'started' event and counter in one transaction (migration 074).
+  const atomic = input.context
+    ? await db.rpc("flow_start_run", {
+        p_flow_id: flow.id,
+        p_contact_id: input.contactId,
+        p_conversation_id: input.conversationId,
+        p_meta_message_id: input.message.meta_message_id,
+      })
+    : null;
+  if (atomic && !atomic.error) {
+    // No row: another delivery already started a run for this contact.
+    if (!atomic.data) return { consumed: true, outcome: "duplicate_inbound_ignored" };
+    run = atomic.data as FlowRunRow;
+  } else {
+    const { data: inserted, error: insErr } = await db
+      .from("flow_runs")
+      .insert({
+        flow_id: flow.id,
+        // Tenancy: NOT NULL post-017. The partial unique index
+        // `idx_one_active_run_per_contact` is over (account_id,
+        // contact_id) WHERE status='active', so two accounts sharing
+        // a contact phone number each run their own flows independently.
+        account_id: flow.account_id,
+        // Audit: preserves the flow's author on the run row for log
+        // attribution.
+        user_id: flow.user_id,
+        contact_id: input.contactId,
+        conversation_id: input.conversationId,
+        status: "active",
+        current_node_key: flow.entry_node_id,
+      })
+      .select("*")
+      .maybeSingle();
+    if (insErr) {
+      // 23505 = unique_violation → another webhook is starting the run.
+      const msg = insErr.message ?? "";
+      if (msg.includes("23505") || msg.includes("duplicate key")) {
+        return { consumed: true, outcome: "duplicate_inbound_ignored" };
+      }
+      console.error("[flows] startNewRun insert error:", insErr.message);
+      return { consumed: false, outcome: "no_match" };
     }
-    console.error("[flows] startNewRun insert error:", insErr.message);
-    return { consumed: false, outcome: "no_match" };
-  }
-  const run = inserted as FlowRunRow;
-  await logEvent(db, run.id, "started", flow.entry_node_id, {
-    flow_id: flow.id,
-    trigger_type: flow.trigger_type,
-    meta_message_id: input.message.meta_message_id,
-  });
-  // Bump the flow's execution counter — used by the builder UI to
-  // surface "X runs since activation" on the flow card.
-  //
-  // Atomic RPC (migration 012) rather than read-modify-write: two
-  // concurrent webhooks starting runs for different contacts on the
-  // same flow would otherwise both read N and both write N+1, losing
-  // a count. Mirrors the automations engine's use of
-  // `increment_automation_execution_count` (migration 007).
-  const { error: incErr } = await db.rpc("increment_flow_execution_count", {
-    p_flow_id: flow.id,
-  });
-  if (incErr) {
-    // Non-fatal — the run itself succeeded; only the counter is off.
-    console.error("[flows] execution_count rpc error:", incErr.message);
+    run = inserted as FlowRunRow;
+    await logEvent(db, run.id, "started", flow.entry_node_id, {
+      flow_id: flow.id,
+      trigger_type: flow.trigger_type,
+      meta_message_id: input.message.meta_message_id,
+    });
+    // Bump the flow's execution counter — used by the builder UI to
+    // surface "X runs since activation" on the flow card.
+    //
+    // Atomic RPC (migration 012) rather than read-modify-write: two
+    // concurrent webhooks starting runs for different contacts on the
+    // same flow would otherwise both read N and both write N+1, losing
+    // a count. Mirrors the automations engine's use of
+    // `increment_automation_execution_count` (migration 007).
+    // Runs alongside the flow so the customer does not wait for a counter.
+    counted = Promise.resolve(
+      db.rpc("increment_flow_execution_count", { p_flow_id: flow.id }),
+    ).then(({ error }) => {
+      // Non-fatal — the run itself succeeded; only the counter is off.
+      if (error) console.error("[flows] execution_count rpc error:", error.message);
+    });
   }
 
   // Run the advance loop starting from the entry node.
   const outcome = await advanceFromNodeKey(db, run, flow.entry_node_id!, nodes);
+  await counted;
   return {
     consumed: true,
     flow_run_id: run.id,
