@@ -135,7 +135,14 @@ describe('withOutboundContext', () => {
 // Enforcement through the real meta-api send path (fetch mocked).
 // ------------------------------------------------------------
 
-type Audit = Parameters<OutboundPolicyStore['recordAudit']>[0]
+type Audit = {
+  origin: string
+  recipient: string | null
+  messageType: string
+  decision: 'pending' | 'sent' | 'failed' | 'blocked'
+  reason: string | null
+  preview: string | null
+}
 
 function fakeStore(over: {
   mode?: 'live' | 'shadow'
@@ -156,9 +163,32 @@ function fakeStore(over: {
       botPausedUntil: over.pausedUntil ?? null,
       lastInboundAt: over.lastInboundAt === undefined ? new Date().toISOString() : over.lastInboundAt,
     })),
-    countRecentAutomatedSends: vi.fn(async () => over.recent ?? 0),
-    recordAudit: vi.fn(async (row: Audit) => {
-      audits.push(row)
+    // Same semantics as outbound_reserve_send (migration 072): the count and
+    // the insert happen together, before any await, so they are atomic here.
+    reserveSend: vi.fn(async (row) => {
+      if (row.loop) {
+        const used =
+          (over.recent ?? 0) +
+          audits.filter(
+            (a) =>
+              a.recipient === row.recipient &&
+              ['automation', 'flow', 'ai'].includes(a.origin) &&
+              (a.decision === 'pending' || a.decision === 'sent'),
+          ).length
+        if (used >= row.loop.max) {
+          audits.push({ ...row, decision: 'blocked', reason: 'loop_breaker' })
+          return { auditId: audits.length - 1, allowed: false }
+        }
+      }
+      audits.push({ ...row, decision: 'pending', reason: null })
+      return { auditId: audits.length - 1, allowed: true }
+    }),
+    finalizeSend: vi.fn(async (id, outcome, reason) => {
+      const a = audits[id as number]
+      if (a.decision === 'pending') Object.assign(a, { decision: outcome, reason })
+    }),
+    recordAudit: vi.fn(async (row) => {
+      audits.push(row as Audit)
     }),
   }
   return { store, audits }
@@ -249,13 +279,52 @@ describe('enforceOutboundPolicy via sendTextMessage', () => {
     const { store } = fakeStore({ recent: LOOP_MAX_AUTOMATED_SENDS })
     setOutboundPolicyStoreForTests(store)
     await expect(withOutboundContext({ origin: 'flow' }, send)).rejects.toMatchObject({ reason: 'loop_breaker' })
-    expect(store.countRecentAutomatedSends).toHaveBeenCalledWith(
-      expect.objectContaining({ accountId: 'acct-1', recipient: '15550001111' }),
+    expect(store.reserveSend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accountId: 'acct-1',
+        recipient: '15550001111',
+        loop: { windowSeconds: 60, max: LOOP_MAX_AUTOMATED_SENDS },
+      }),
     )
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('records a sent audit row only after Meta accepted the message', async () => {
+  it('concurrent automated sends cannot slip past the loop breaker', async () => {
+    const { store, audits } = fakeStore({})
+    setOutboundPolicyStoreForTests(store)
+    const outcomes = await Promise.allSettled(
+      Array.from({ length: 25 }, () => withOutboundContext({ origin: 'automation' }, send)),
+    )
+    const sent = outcomes.filter((o) => o.status === 'fulfilled').length
+    const looped = outcomes.filter(
+      (o) => o.status === 'rejected' && (o.reason as { reason?: string }).reason === 'loop_breaker',
+    ).length
+    expect(sent).toBe(LOOP_MAX_AUTOMATED_SENDS)
+    expect(looped).toBe(25 - LOOP_MAX_AUTOMATED_SENDS)
+    expect(fetchMock).toHaveBeenCalledTimes(LOOP_MAX_AUTOMATED_SENDS)
+    expect(audits.filter((a) => a.decision === 'sent')).toHaveLength(LOOP_MAX_AUTOMATED_SENDS)
+    expect(audits.filter((a) => a.decision === 'pending')).toHaveLength(0)
+  })
+
+  it('human sends are never loop-limited and reserve without a loop check', async () => {
+    const { store } = fakeStore({ recent: 99 })
+    setOutboundPolicyStoreForTests(store)
+    await withOutboundContext({ origin: 'human' }, send)
+    expect(store.reserveSend).toHaveBeenCalledWith(expect.objectContaining({ loop: null }))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('fails closed when the reservation cannot be written', async () => {
+    const { store } = fakeStore({})
+    store.reserveSend = vi.fn(async () => {
+      throw new Error('rpc missing')
+    })
+    setOutboundPolicyStoreForTests(store)
+    await expect(send()).rejects.toMatchObject({ reason: 'policy_unavailable' })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('marks the reservation failed when Meta refuses, sent when it accepts', async () => {
     const { store, audits } = fakeStore({})
     setOutboundPolicyStoreForTests(store)
     fetchMock.mockResolvedValueOnce(
@@ -265,8 +334,12 @@ describe('enforceOutboundPolicy via sendTextMessage', () => {
       }),
     )
     await expect(send()).rejects.toThrow()
-    expect(audits).toHaveLength(0)
+    expect(audits).toEqual([expect.objectContaining({ decision: 'failed', reason: expect.stringContaining('boom') })])
     await send()
-    expect(audits).toEqual([expect.objectContaining({ decision: 'sent', origin: 'system', messageType: 'text' })])
+    expect(audits[1]).toEqual(expect.objectContaining({ decision: 'sent', origin: 'system', messageType: 'text' }))
+
+    fetchMock.mockRejectedValueOnce(new Error('socket hang up'))
+    await expect(send()).rejects.toThrow('socket hang up')
+    expect(audits[2]).toEqual(expect.objectContaining({ decision: 'failed', reason: 'socket hang up' }))
   })
 })

@@ -509,16 +509,27 @@ async function postToMessagesEndpoint(
   // Meta when it does. See outbound-guard.ts.
   const enforced = await enforceOutboundPolicy({ phoneNumberId, body })
   const url = `${META_API_BASE}/${phoneNumberId}/messages`
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${accessToken}`,
-    },
-    body: JSON.stringify(body),
-  })
+  let response: Response
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify(body),
+    })
+  } catch (err) {
+    await enforced.recordFailed(err instanceof Error ? err.message : 'network error')
+    throw err
+  }
   if (!response.ok) {
-    await throwMetaError(response, `Meta API error: ${response.status}`)
+    try {
+      await throwMetaError(response, `Meta API error: ${response.status}`)
+    } catch (err) {
+      await enforced.recordFailed(err instanceof Error ? err.message : `HTTP ${response.status}`)
+      throw err
+    }
   }
   await enforced.recordSent()
   return response

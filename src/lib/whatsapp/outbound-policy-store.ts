@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 
-import { AUTOMATED_ORIGINS, type OutboundPolicyStore } from './outbound-guard'
+import type { OutboundPolicyStore } from './outbound-guard'
 
 let client: SupabaseClient | null = null
 
@@ -87,17 +87,32 @@ export function supabaseOutboundPolicyStore(): OutboundPolicyStore {
       return c ? { id: c.id, botPausedUntil: c.bot_paused_until, lastInboundAt: c.last_inbound_at } : null
     },
 
-    async countRecentAutomatedSends({ accountId, recipient, sinceIso }) {
-      const { count, error } = await admin()
-        .from('outbound_audit')
-        .select('id', { count: 'exact', head: true })
-        .eq('account_id', accountId)
-        .eq('recipient', recipient)
-        .eq('decision', 'sent')
-        .in('origin', [...AUTOMATED_ORIGINS])
-        .gte('created_at', sinceIso)
+    async reserveSend(row) {
+      // Migration 072: lock per (account, recipient), count, insert — one transaction.
+      const { data, error } = await admin().rpc('outbound_reserve_send', {
+        p_account_id: row.accountId,
+        p_phone_number_id: row.phoneNumberId,
+        p_recipient: row.recipient,
+        p_conversation_id: row.conversationId,
+        p_origin: row.origin,
+        p_message_type: row.messageType,
+        p_preview: row.preview,
+        p_loop_window_seconds: row.loop?.windowSeconds ?? 0,
+        p_loop_max: row.loop?.max ?? null,
+      })
       if (error) throw new Error(error.message)
-      return count ?? 0
+      const r = (Array.isArray(data) ? data[0] : data) as { audit_id: number; allowed: boolean } | undefined
+      if (!r) throw new Error('outbound_reserve_send returned nothing')
+      return { auditId: r.audit_id, allowed: r.allowed === true }
+    },
+
+    async finalizeSend(auditId, outcome, reason) {
+      const { error } = await admin()
+        .from('outbound_audit')
+        .update({ decision: outcome, reason })
+        .eq('id', auditId)
+        .eq('decision', 'pending')
+      if (error) throw new Error(error.message)
     },
 
     async recordAudit(row) {

@@ -1,12 +1,12 @@
 # TH01 CRM — Project Status
 
-_Last updated: 2026-12-13 (session 3: VPS production deployment). Stable checkpoint: tag `v0.1-stable` (commit `f771d79`) on branch `th01/setup-fixes`; deployed commit `40d629d`._
+_Last updated: 2026-12-14 (session 4: Coexistence safety layer, dev only). Stable checkpoint: tag `v0.1-stable` (commit `f771d79`) on branch `th01/setup-fixes`; **deployed commit `40d629d`** (production does not have session 4 yet — see `NEXT_TASK.md`)._
 
 TH01 CRM is an internal WhatsApp CRM for TH01 Taalim, a fork of [WACRM](https://github.com/ArnasDon/wacrm) (MIT licence, kept).
 Goal: replace Garean (300 MAD/month) with 0 MAD setup and ≤ 50 MAD/month hosting.
 
 > **This repository is public.** Never commit `.env*`, `.dev.vars`, tokens, keys, project refs or phone numbers.
-> Secrets live only in the local `.env.local` (gitignored) and in the CRM database (encrypted).
+> Secrets live only in gitignored local files (`.env.local` = DEV since session 4, `.env.production.backup` = PROD, `.env.dev.secrets`), in `/etc/th01-crm/env` on the VPS, and in the CRM database (encrypted).
 
 ## Ground rules (still in force)
 - Do not modify Garean or the production WhatsApp number. Use only the Meta **test** number.
@@ -105,15 +105,39 @@ The CRM now runs 24/7 on a VPS, **independently of the PC**. Server details (IP,
 
 Not re-tested in session 3: the follow-up *delivery* branch (customer previews and does not buy). It passed in sessions 1–2 and uses the same scheduler path as the reminder that passed here.
 
+### Session 4 — Coexistence safety layer (2026-12-14, dev only, NOT deployed)
+Goal: one commercial number shared by a person on the WhatsApp Business phone app, the CRM inbox, automations and AI (Meta "Coexistence"), without the CRM ever sending something it should not. **Nothing was changed in production, on the VPS, in Garean or on the commercial number.**
+
+**Dev isolation.** Separate Supabase project `th01-crm-dev` (free plan). The local `.env.local` now points at DEV; the production env is kept in `.env.production.backup`; dev DB password and the dev login are in `.env.dev.secrets`. All three are gitignored, owner-only (Windows ACL) and absent from git history. Dev holds migrations 001–072 and the Meta **test** number config only. Production is still at migration 070.
+
+**What was built** (migrations `071_coexistence_safety.sql`, `072_outbound_reservation.sql`):
+- **Outbound guard** on the single `/messages` choke point (`src/lib/whatsapp/outbound-guard.ts`, called from `postToMessagesEndpoint`). In order: global kill switch (env `WHATSAPP_OUTBOUND_KILL_SWITCH=on`, no DB) → per-number shadow mode → bot pause for automated origins → 24-hour window for free-form messages (templates exempt) → loop breaker (max 10 automated sends per recipient per 60 s). Fails closed. Every send is reserved in `outbound_audit` before the HTTP call and finalised `sent` / `failed`; blocked sends are audited with the reason.
+- **Concurrency-safe loop breaker:** `outbound_reserve_send()` takes a per-(account, recipient) advisory lock, counts and inserts in one transaction, so parallel sends cannot all slip under the limit.
+- **Origin tagging** (`human`, `api`, `automation`, `flow`, `ai`, `broadcast`, untagged = `system`) via AsyncLocalStorage around every sender; the outermost origin wins.
+- **Phone-sent messages (`smb_message_echoes`):** mirrored into the inbox as agent messages with `source = business_app` ("Phone" badge), idempotent on `(conversation_id, message_id)`, never dispatched to flows/automations/AI. `history`, `smb_app_state_sync` and `account_update` are logged only.
+- **Human takeover:** a reply from the CRM inbox or the phone sets `bot_paused_until = now + bot_pause_minutes` (default 720, 0 = off, never shortens a longer pause) and yields active flow runs. Inbound messages during a pause are stored but skip bot dispatch. Inbox banner "Bots paused until …" with **Resume bots**; "Resume AI" also lifts the pause.
+- **Coexistence registration protection:** `/register` is refused when Meta reports `is_on_biz_app`; subscribing our app to a WABA with such a number is refused unless its id is in env `COEXISTENCE_ALLOW_SUBSCRIBE_WABA_IDS`. Saving a Coexistence number in Settings never registers it and starts it in **shadow mode**.
+- **API:** `POST /api/conversations/[id]/bot-pause` (agent+), `GET/PATCH /api/whatsapp/safety` (read: agent+, write: admin+). **UI:** Settings → WhatsApp → "Messaging safety" card (shadow mode, pause minutes, kill-switch status). en/es/ko/pt.
+
+**Tests**
+| Test | Result |
+|---|---|
+| `npm run typecheck` / `npm run build` | PASS |
+| `npm test` | PASS — 2070 tests (2027 before + 43 new: guard, echo parser, takeover, registration/config protection, concurrency) |
+| End-to-end on dev (signed simulated webhooks + real dev DB, fake Meta) | **36/36 PASS**: bad signature rejected; inbound stored; echo mirrored + pause 720 min; duplicate echo stored once; bots skipped during pause; unknown number ignored; automation/AI blocked during pause, human allowed; shadow blocks human/broadcast/typing; kill switch; 24 h window (text blocked, template allowed); loop breaker; **25 parallel automated sends → exactly 10 reach Meta**; no reservation left pending; 6 parallel duplicate echoes → 1 row; simultaneous inbound + echo → both stored, pause set |
+| Real Meta, test number only | PASS — read-only `is_on_biz_app=false`; shadow blocks before any HTTP call; live mode reaches Meta, which refuses a fictional 555-01xx recipient (#131030) so nothing was delivered |
+| Browser (dev, localhost) | PASS — Messaging safety card renders and toggles shadow on/off; "Phone" badges and the pause banner show in the inbox; Resume bots clears the pause |
+
 ---
 
 ## 2. Architecture and configuration
 - **App:** Next.js 16.4.6 (App Router), React 19, TypeScript, Tailwind v4, next-intl. Read `node_modules/next/dist/docs/` before changing Next APIs (see `AGENTS.md`).
 - **Data:** Supabase (Postgres + Auth + Storage, RLS), free plan. Private buckets: avatars, flow-media, chat-media. Membership via `profiles.account_id`.
-- **WhatsApp:** Meta Cloud API. Webhook `POST /api/whatsapp/webhook` (HMAC with `META_APP_SECRET`). Dispatch order: flows → awaiting-reply resume → automations.
+- **WhatsApp:** Meta Cloud API. Webhook `POST /api/whatsapp/webhook` (HMAC with `META_APP_SECRET`). Dispatch order: flows → awaiting-reply resume → automations → AI (skipped while a conversation is under human takeover). Coexistence fields (`smb_message_echoes` etc.) are routed before message handling.
+- **Outbound safety (session 4):** every `/messages` call passes `enforceOutboundPolicy` (kill switch, shadow mode, bot pause, 24 h window, loop breaker) and is audited in `outbound_audit`.
 - **Scheduled jobs:** `GET /api/automations/cron` (resumes `wait` steps) and `GET /api/flows/cron` (sweeps stale runs), both need header `x-cron-secret`. In production the VPS systemd timer is the **only** scheduler (every minute). Do not run the local loop or a Cloudflare cron against the same database at the same time.
 - **Production hosting (session 3):** VPS, Caddy → Next standalone on 127.0.0.1:3000, systemd. See `deploy/vps/README.md`.
-- **Env keys** (`.env.local`, values never committed): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ENCRYPTION_KEY`, `META_APP_SECRET`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_APP_LOCALE`, `AUTOMATION_CRON_SECRET`.
+- **Env keys** (`.env.local`, values never committed): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ENCRYPTION_KEY`, `META_APP_SECRET`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_APP_LOCALE`, `AUTOMATION_CRON_SECRET`. Optional (session 4): `WHATSAPP_OUTBOUND_KILL_SWITCH` (`on` blocks every outbound message; restart to apply), `COEXISTENCE_ALLOW_SUBSCRIBE_WABA_IDS` (comma-separated WABA ids our app may subscribe to although a number is on the Business app — leave empty).
 - **Supabase CLI:** not on PATH. Use it through `npx supabase` with `--remote` for remote commands.
 
 ### Run locally
@@ -167,8 +191,18 @@ Measured CPU on Cloudflare: webhook 3–6 ms; health 5–9 ms; login page 32–2
 - On this PC (~12 GB RAM, often <2 GB free) the dev server was killed for low memory; prefer the production build for long WhatsApp tests.
 - Pre-existing upstream lint warnings in `contact-sidebar.tsx`.
 - Test data in the database (TEST flow, TEST automations, test tags, test contact) is intentionally kept. Remove it or deactivate it before real use.
+- **Session 4 (Coexistence), open points:**
+  - The `smb_message_echoes` parser follows Meta's documented format and has only seen simulated payloads; confirm on the real shared number while it is in **shadow mode**.
+  - `history` (chat history import), `smb_app_state_sync` (contact sync) and `account_update` are logged, not processed. Contacts saved only on the phone appear in the CRM when they first message.
+  - Media sent from the phone is mirrored only if the echo carries a media id the token can fetch (same path as inbound media; untested with real echoes).
+  - The 24-hour window uses `conversations.last_inbound_at`; a send to a recipient with no conversation is treated as "window closed" (templates still allowed).
+  - Shadow mode / pause changes apply to the next send; a send already past the guard (milliseconds) completes. The kill switch needs a service restart.
+  - A crash between reservation and finalisation leaves an `outbound_audit` row `pending`; it only counts toward the loop limit for 60 s.
+  - In `next dev` the first request to a new route compiles for several seconds (UI looks idle); not an issue in the production build.
+  - `outbound_audit` grows by one row per send; no retention job yet.
 
 ## 6. Next steps (in order)
+0. **Session 4 deployment** (Coexistence safety layer) — needs owner approval; exact steps in `NEXT_TASK.md`. Connecting the commercial number is a separate, later decision.
 1. ~~Long-lived Meta System User token~~ — done in session 2; all WhatsApp tests pass.
 2. ~~Hosting~~ — done in session 3 (VPS). Remaining ops items: ~~confirm KVM access, then disable SSH password login~~ (done); copy backups off-site periodically; remove or deactivate test data before real use.
 3. Simplify and customize TH01 CRM (branding, Darija-first UI text, remove unused modules) without breaking WACRM features. Re-run `npm run typecheck` and `npm test` after each change.

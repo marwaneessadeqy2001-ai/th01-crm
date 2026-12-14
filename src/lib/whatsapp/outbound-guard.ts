@@ -15,7 +15,12 @@ import { AsyncLocalStorage } from 'node:async_hooks'
  *   4. 24-hour window       — free-form (non-template) messages need a
  *                             customer message in the last 24 h.
  *   5. Loop breaker         — too many automated sends to one recipient
- *                             in a short time.
+ *                             in a short time. Enforced atomically by the
+ *                             DB reservation (migration 072), so concurrent
+ *                             sends cannot all slip under the limit.
+ *
+ * Every allowed send is reserved ('pending') BEFORE the HTTP call and
+ * finalised 'sent' or 'failed' after it; blocked sends are audited too.
  *
  * Fails CLOSED: if the policy facts cannot be loaded, the send is blocked.
  */
@@ -171,7 +176,22 @@ export interface OutboundPolicyStore {
     conversationId: string | null
     recipient: string
   }): Promise<{ id: string; botPausedUntil: string | null; lastInboundAt: string | null } | null>
-  countRecentAutomatedSends(args: { accountId: string; recipient: string; sinceIso: string }): Promise<number>
+  /**
+   * Atomically reserve an audit row for an allowed send. With `loop`, the
+   * reservation is refused (and a 'blocked' loop_breaker row written) when
+   * the recipient already has `loop.max` automated sends in the window.
+   */
+  reserveSend(row: {
+    accountId: string
+    phoneNumberId: string
+    recipient: string | null
+    conversationId: string | null
+    origin: OutboundOrigin
+    messageType: string
+    preview: string | null
+    loop: { windowSeconds: number; max: number } | null
+  }): Promise<{ auditId: string | number | null; allowed: boolean }>
+  finalizeSend(auditId: string | number, outcome: 'sent' | 'failed', reason: string | null): Promise<void>
   recordAudit(row: {
     accountId: string
     phoneNumberId: string
@@ -179,7 +199,7 @@ export interface OutboundPolicyStore {
     conversationId: string | null
     origin: OutboundOrigin
     messageType: string
-    decision: 'sent' | 'blocked'
+    decision: 'blocked'
     reason: string | null
     preview: string | null
   }): Promise<void>
@@ -233,11 +253,13 @@ function envelopePreview(body: Record<string, unknown>): string | null {
 }
 
 export interface EnforcedSend {
-  /** Call after Meta accepted the message (records the audit row). */
+  /** Call after Meta accepted the message. */
   recordSent(): Promise<void>
+  /** Call when Meta refused the message or the request failed. */
+  recordFailed(reason: string): Promise<void>
 }
 
-const NOOP_SEND: EnforcedSend = { recordSent: async () => {} }
+const NOOP_SEND: EnforcedSend = { recordSent: async () => {}, recordFailed: async () => {} }
 
 /**
  * Throws {@link OutboundBlockedError} when the send must not reach Meta.
@@ -261,7 +283,6 @@ export async function enforceOutboundPolicy(envelope: OutboundEnvelope): Promise
 
   let config: Awaited<ReturnType<OutboundPolicyStore['loadConfig']>>
   let conversation: Awaited<ReturnType<OutboundPolicyStore['loadConversation']>> = null
-  let recent = 0
   try {
     config = await store.loadConfig(phoneNumberId)
     if (!config) throw new Error('no whatsapp_config for phone number')
@@ -270,13 +291,6 @@ export async function enforceOutboundPolicy(envelope: OutboundEnvelope): Promise
         accountId: config.accountId,
         conversationId: ctx.conversationId ?? null,
         recipient: recipient ?? '',
-      })
-    }
-    if (AUTOMATED_ORIGINS.has(ctx.origin) && recipient && messageType !== 'status') {
-      recent = await store.countRecentAutomatedSends({
-        accountId: config.accountId,
-        recipient,
-        sinceIso: new Date(now - LOOP_WINDOW_MS).toISOString(),
       })
     }
   } catch (err) {
@@ -292,33 +306,62 @@ export async function enforceOutboundPolicy(envelope: OutboundEnvelope): Promise
       conversation: conversation
         ? { botPausedUntil: conversation.botPausedUntil, lastInboundAt: conversation.lastInboundAt }
         : null,
-      recentAutomatedSends: recent,
+      // The loop limit is enforced atomically by store.reserveSend below.
+      recentAutomatedSends: 0,
       now,
     },
   )
 
-  const audit = (decision: 'sent' | 'blocked', reason: string | null) =>
-    store
-      .recordAudit({
-        accountId: config!.accountId,
-        phoneNumberId,
-        recipient,
-        conversationId: conversation?.id ?? ctx.conversationId ?? null,
-        origin: ctx.origin,
-        messageType,
-        decision,
-        reason,
-        preview: envelopePreview(body),
-      })
-      .catch((err) => console.error('[outbound-guard] audit insert failed:', err instanceof Error ? err.message : err))
+  const row = {
+    accountId: config!.accountId,
+    phoneNumberId,
+    recipient,
+    conversationId: conversation?.id ?? ctx.conversationId ?? null,
+    origin: ctx.origin,
+    messageType,
+    preview: envelopePreview(body),
+  }
 
   if (!decision.allow) {
     // Typing indicators / read receipts are not worth an audit row each.
-    if (messageType !== 'status') await audit('blocked', decision.reason)
+    if (messageType !== 'status') {
+      await store
+        .recordAudit({ ...row, decision: 'blocked', reason: decision.reason })
+        .catch((err) => console.error('[outbound-guard] audit insert failed:', err instanceof Error ? err.message : err))
+    }
     console.warn(`[outbound-guard] BLOCKED ${decision.reason} origin=${ctx.origin} type=${messageType}`)
     throw new OutboundBlockedError(decision.reason)
   }
 
   if (messageType === 'status') return NOOP_SEND
-  return { recordSent: () => audit('sent', null) }
+
+  // Reserve before sending. A reservation that cannot be written blocks the
+  // send (fail closed): without it the loop breaker could be bypassed.
+  const automated = AUTOMATED_ORIGINS.has(ctx.origin)
+  let reservation: Awaited<ReturnType<OutboundPolicyStore['reserveSend']>>
+  try {
+    reservation = await store.reserveSend({
+      ...row,
+      loop: automated && recipient ? { windowSeconds: LOOP_WINDOW_MS / 1000, max: LOOP_MAX_AUTOMATED_SENDS } : null,
+    })
+  } catch (err) {
+    console.error('[outbound-guard] BLOCKED policy_unavailable (reservation):', err instanceof Error ? err.message : err)
+    throw new OutboundBlockedError('policy_unavailable')
+  }
+  if (!reservation.allowed) {
+    console.warn(`[outbound-guard] BLOCKED loop_breaker origin=${ctx.origin} type=${messageType}`)
+    throw new OutboundBlockedError('loop_breaker')
+  }
+
+  const auditId = reservation.auditId
+  const finalize = (outcome: 'sent' | 'failed', reason: string | null) =>
+    auditId == null
+      ? Promise.resolve()
+      : store
+          .finalizeSend(auditId, outcome, reason)
+          .catch((err) => console.error('[outbound-guard] audit finalize failed:', err instanceof Error ? err.message : err))
+  return {
+    recordSent: () => finalize('sent', null),
+    recordFailed: (reason) => finalize('failed', reason.slice(0, 280)),
+  }
 }

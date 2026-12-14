@@ -44,3 +44,7 @@ next-env.d.ts
 
 # supabase
 supabase/.temp/
+
+# Local secrets (also covered by .env*): production env backup, dev DB/login
+.env.production.backup
+.env.dev.secrets
