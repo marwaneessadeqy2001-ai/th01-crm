@@ -7,7 +7,8 @@ _Updated 2026-12-14. Session 4 (Coexistence safety layer) is **deployed**: VPS r
 |---|---|
 | GitHub `th01/setup-fixes` | Pushed (includes `2263a29`, `f6b3c5e`) |
 | Prod Supabase | Migrations 001–072; test number `live`, not Coexistence, bot pause 720 min |
-| VPS (`crm.th01taalim.online`) | `current` → `releases/f6b3c5e`; previous `releases/40d629d` kept |
+| VPS (`crm.th01taalim.online`) | `current` → `releases/7cd04f8` (receive-only shadow mode); previous `f6b3c5e`, `40d629d` kept |
+| **Global kill switch** | **ON** since 2026-12-14 16:57 UTC (`WHATSAPP_OUTBOUND_KILL_SWITCH=on` in `/etc/th01-crm/env`; previous env saved as `env.bak-pre-killswitch`). Nothing can be sent from the CRM, test number included. |
 | Dev Supabase (`th01-crm-dev`) | Migrations 001–072, test number, used by the local `.env.local` |
 | Backup before the deploy | `/var/backups/th01-crm/daily/th01-crm-2026-12-14-16-32.tar.gz` + PC copy in `%USERPROFILE%\th01-crm-backups\` |
 | Commercial WABA / Garean | **Untouched** |
@@ -59,9 +60,9 @@ Not done by Claude (it would deliver real messages to the owner's phone):
 4. **Supabase → Authentication → Add user:** a separate CRM workspace for the commercial number, e.g. `commercial@…`. This keeps the test number, the TEST flow/automations and customer data apart. Alternative: replace the test number in the current workspace (not recommended).
 
 **B. Claude, after approval:**
-5. Push and deploy the receive-only commit (VPS redeploy; no migration).
+5. ~~Deploy the receive-only commit~~ — done (`7cd04f8`, 2026-12-14). Push to GitHub still pending approval.
 6. Run a fresh backup and copy it to the PC.
-7. `/etc/th01-crm/env`: add `WHATSAPP_OUTBOUND_KILL_SWITCH=on` and `COEXISTENCE_ALLOW_SUBSCRIBE_WABA_IDS=<commercial WABA id>`, then `sudo systemctl restart th01-crm`. Verify `kill_switch: true` in Settings.
+7. `/etc/th01-crm/env`: kill switch already ON; add `COEXISTENCE_ALLOW_SUBSCRIBE_WABA_IDS=<commercial WABA id>`, then `sudo systemctl restart th01-crm`. Verify `kill_switch: true` in Settings.
 8. In the new workspace, Settings → WhatsApp:
    - Enter the commercial phone number id, WABA id and the system-user token. Leave the **PIN empty**.
    - Save → expect "Coexistence", **no `/register`**, our app subscribed, **Shadow mode ON**.
