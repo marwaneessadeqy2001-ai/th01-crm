@@ -1,6 +1,6 @@
 # TH01 CRM — Project Status
 
-_Last updated: 2026-12-14 (session 4: Coexistence safety layer, dev only). Stable checkpoint: tag `v0.1-stable` (commit `f771d79`) on branch `th01/setup-fixes`; **deployed commit `40d629d`** (production does not have session 4 yet — see `NEXT_TASK.md`)._
+_Last updated: 2026-12-14 (session 4: Coexistence safety layer, deployed). Stable checkpoint: tag `v0.1-stable` (commit `f771d79`) on branch `th01/setup-fixes`; **deployed commit `f6b3c5e`** (previous release `40d629d` kept on the VPS for rollback). Production database at migration 072._
 
 TH01 CRM is an internal WhatsApp CRM for TH01 Taalim, a fork of [WACRM](https://github.com/ArnasDon/wacrm) (MIT licence, kept).
 Goal: replace Garean (300 MAD/month) with 0 MAD setup and ≤ 50 MAD/month hosting.
@@ -105,10 +105,10 @@ The CRM now runs 24/7 on a VPS, **independently of the PC**. Server details (IP,
 
 Not re-tested in session 3: the follow-up *delivery* branch (customer previews and does not buy). It passed in sessions 1–2 and uses the same scheduler path as the reminder that passed here.
 
-### Session 4 — Coexistence safety layer (2026-12-14, dev only, NOT deployed)
-Goal: one commercial number shared by a person on the WhatsApp Business phone app, the CRM inbox, automations and AI (Meta "Coexistence"), without the CRM ever sending something it should not. **Nothing was changed in production, on the VPS, in Garean or on the commercial number.**
+### Session 4 — Coexistence safety layer (2026-12-14, built on dev, deployed to production the same day)
+Goal: one commercial number shared by a person on the WhatsApp Business phone app, the CRM inbox, automations and AI (Meta "Coexistence"), without the CRM ever sending something it should not. **Garean and the commercial number were not touched.** Production now runs it with the Meta test number only.
 
-**Dev isolation.** Separate Supabase project `th01-crm-dev` (free plan). The local `.env.local` now points at DEV; the production env is kept in `.env.production.backup`; dev DB password and the dev login are in `.env.dev.secrets`. All three are gitignored, owner-only (Windows ACL) and absent from git history. Dev holds migrations 001–072 and the Meta **test** number config only. Production is still at migration 070.
+**Dev isolation.** Separate Supabase project `th01-crm-dev` (free plan). The local `.env.local` now points at DEV; the production env is kept in `.env.production.backup`; dev DB password and the dev login are in `.env.dev.secrets`. All three are gitignored, owner-only (Windows ACL) and absent from git history. Dev holds migrations 001–072 and the Meta **test** number config only.
 
 **What was built** (migrations `071_coexistence_safety.sql`, `072_outbound_reservation.sql`):
 - **Outbound guard** on the single `/messages` choke point (`src/lib/whatsapp/outbound-guard.ts`, called from `postToMessagesEndpoint`). In order: global kill switch (env `WHATSAPP_OUTBOUND_KILL_SWITCH=on`, no DB) → per-number shadow mode → bot pause for automated origins → 24-hour window for free-form messages (templates exempt) → loop breaker (max 10 automated sends per recipient per 60 s). Fails closed. Every send is reserved in `outbound_audit` before the HTTP call and finalised `sent` / `failed`; blocked sends are audited with the reason.
@@ -127,6 +127,18 @@ Goal: one commercial number shared by a person on the WhatsApp Business phone ap
 | End-to-end on dev (signed simulated webhooks + real dev DB, fake Meta) | **36/36 PASS**: bad signature rejected; inbound stored; echo mirrored + pause 720 min; duplicate echo stored once; bots skipped during pause; unknown number ignored; automation/AI blocked during pause, human allowed; shadow blocks human/broadcast/typing; kill switch; 24 h window (text blocked, template allowed); loop breaker; **25 parallel automated sends → exactly 10 reach Meta**; no reservation left pending; 6 parallel duplicate echoes → 1 row; simultaneous inbound + echo → both stored, pause set |
 | Real Meta, test number only | PASS — read-only `is_on_biz_app=false`; shadow blocks before any HTTP call; live mode reaches Meta, which refuses a fictional 555-01xx recipient (#131030) so nothing was delivered |
 | Browser (dev, localhost) | PASS — Messaging safety card renders and toggles shadow on/off; "Phone" badges and the pause banner show in the inbox; Resume bots clears the pause |
+
+**Production deployment (2026-12-14, owner-approved, following `NEXT_TASK.md`)**
+| Step | Result |
+|---|---|
+| Push `2263a29` + `f6b3c5e` (secret scan clean) | DONE |
+| Fresh backup before any change (`th01-crm-2026-12-14-16-32.tar.gz`) | PASS — 37 tables parse, counts = summary = live DB, no errors; copy kept on the PC in `%USERPROFILE%\th01-crm-backups\` (owner-only, outside the repo) |
+| Migrations 071 + 072 on prod (dry-run listed only these two) | DONE — test number config: `live`, not Coexistence, pause 720 min; `outbound_reserve_send` not callable by anon |
+| VPS release `f6b3c5e` built on the server, `current` switched, service restarted | PASS — health 200, public 200, all services active, cron OK, no errors in the journal |
+| Smoke tests on the deployed code (signed simulated webhooks, Meta test number, fictional recipient `+1 202-555-0142`) | **12/12 PASS**: bad signature rejected; new routes need auth; inbound stored; TEST flow reply passed the guard, reached Meta and was refused (#131030, nothing delivered); phone echo mirrored + pause 720 min; duplicate echo once; inbound during pause → no bot send; shadow mode blocks the bot before Meta |
+| Clean-up | Smoke contact/conversation/messages/audit rows removed; data counts equal the pre-deploy backup; `outbound_mode` back to `live` |
+
+Rollback was not needed. The browser UI was verified on dev, not on production (owner login not used).
 
 ---
 
@@ -200,9 +212,11 @@ Measured CPU on Cloudflare: webhook 3–6 ms; health 5–9 ms; login page 32–2
   - A crash between reservation and finalisation leaves an `outbound_audit` row `pending`; it only counts toward the loop limit for 60 s.
   - In `next dev` the first request to a new route compiles for several seconds (UI looks idle); not an issue in the production build.
   - `outbound_audit` grows by one row per send; no retention job yet.
+  - The same recipient can be stored as `+1…`, `1…` or a national variant (phone-variant retries); audit queries should match on the last digits.
+  - A real phone-to-phone check with the allow-listed test handset (owner's phone) was not done; the smoke tests used a fictional recipient so nothing was delivered.
 
 ## 6. Next steps (in order)
-0. **Session 4 deployment** (Coexistence safety layer) — needs owner approval; exact steps in `NEXT_TASK.md`. Connecting the commercial number is a separate, later decision.
+0. ~~Session 4 deployment~~ — done 2026-12-14. Next: owner's hands-on check with the test handset, then the commercial-number decision (see `NEXT_TASK.md`).
 1. ~~Long-lived Meta System User token~~ — done in session 2; all WhatsApp tests pass.
 2. ~~Hosting~~ — done in session 3 (VPS). Remaining ops items: ~~confirm KVM access, then disable SSH password login~~ (done); copy backups off-site periodically; remove or deactivate test data before real use.
 3. Simplify and customize TH01 CRM (branding, Darija-first UI text, remove unused modules) without breaking WACRM features. Re-run `npm run typecheck` and `npm test` after each change.
