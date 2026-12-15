@@ -47,5 +47,8 @@ Not verified / not run: write access and push (unverified); application tests (n
 Unresolved defects: none reported.
 Status changes applied per protocol: T-000 `review` -> `done`; T-001 `pending` -> `done` with scope limited to read-only access. T-002, T-003 and Q-004 unchanged.
 
-### QA-002 — T-003 status webhook pricing — pending independent review
-Implementer self-checks are in `HANDOFF.md`; no independent verdict yet. Reviewer should check, read-only: the diff of the T-003 commit, the 12 new tests, that no pricing column is referenced when Meta sends no pricing, and the T-014 finding.
+### QA-002 — T-003 status webhook pricing — ChatGPT Work — 2026-12-15 (transcribed by Claude Code from the owner's instruction)
+Commit reviewed: e1c6563628382ad83dc0be8088eb91a50fd8305f
+Verdict: **changes_required**
+Finding: Late-pricing / quota-accounting issue (as relayed by the owner; the reviewer's full text is not stored in the repo): pricing that arrives after the status was already applied, or on a status that cannot advance the row, is dropped (the limitation the implementer documented). The 078 trigger counts a free-tier delivery only when the row is delivered/read with pricing_subtype = free_tier and quota_counted_at is null, so a delivery whose pricing arrives late is never counted and free-tier quota is under-counted. Fix not started; the exact fix design is for the next implementer, checked against the reviewer's findings.
+Not re-run by the transcriber: no tests (owner instruction: usage nearly exhausted).
