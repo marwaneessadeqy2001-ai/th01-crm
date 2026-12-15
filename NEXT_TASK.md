@@ -4,7 +4,7 @@ _Updated 2026-12-14. **Deployed:** VPS release `fc986d0`, production database at
 
 ## Phase 5.2 (orders) — built on dev, awaiting review
 Details: `PROJECT_STATUS.md`. Next:
-1. Handset check on the Meta test number: the preview, price and payment steps move the order; a picture after payment details flags it but does not accept it.
+1. ~~Handset check of the order stages~~ passed 2026-12-15 (`PROJECT_STATUS.md`). To repeat any handset test use `docs/dev-webhook-tunnel.md` (named tunnel; start it only for the test, clear the test number's webhook override afterwards).
 2. Phase 5.3 (follow-ups, AI) only after approval.
 
 ## Phase 5.1 (product catalog) — built on dev, awaiting review
