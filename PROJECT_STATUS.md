@@ -46,7 +46,10 @@ Goal: replace Garean (300 MAD/month) with 0 MAD setup and ≤ 50 MAD/month hosti
 - One in-flight race remains: a reply arriving during the HTTP request to Meta.
 - Morocco rates were not read; MAD is not a billing currency. Paid templates are out of scope.
 
-### T-003 result (2026-12-15, application code only, dev checks unit-level)
+### T-003 status (2026-12-15 checkpoint)
+TypeScript: pricing failures no longer block status writes; late and partial pricing are filled per null column; parked evidence is kept when the status write fails. Static review passed (QA-003); tests relayed (typecheck, 107 focused, suite 2167 pass + 1 pre-existing failure T-014). **Incomplete:** exactly-once quota counting of late free-tier pricing needs migration 079, which has a blocking defect and is not applied anywhere. Details: `.agents/QA_REPORT.md` QA-003.
+
+### T-003 original result (2026-12-15, application code only, dev checks unit-level)
 - `message-status-sync.ts`: `parseMessagePricing` reads Meta's `pricing` (`type`, `category`, `subtype`, `pricing_model`) defensively (strings only, trimmed, max 64 chars, else null). Pricing is written in the same UPDATE as the status (so the 078 trigger sees it when it counts a free-tier delivery) and is parked with early statuses. Only non-null fields are written, so a status without pricing never overwrites stored values and never references the new columns (still works on a database without 078). Parked statuses are read with `select('*')` for the same reason.
 - The phone number is **not** passed: `messages` has no such column; the 078 trigger resolves it from the account's WhatsApp config. Deviation from the original wording of this step.
 - `webhook/route.ts` parses `status.pricing` and hands it to `applyMessageStatus`; broadcast mirror unchanged.

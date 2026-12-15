@@ -52,3 +52,18 @@ Commit reviewed: e1c6563628382ad83dc0be8088eb91a50fd8305f
 Verdict: **changes_required**
 Finding: Late-pricing / quota-accounting issue (as relayed by the owner; the reviewer's full text is not stored in the repo): pricing that arrives after the status was already applied, or on a status that cannot advance the row, is dropped (the limitation the implementer documented). The 078 trigger counts a free-tier delivery only when the row is delivered/read with pricing_subtype = free_tier and quota_counted_at is null, so a delivery whose pricing arrives late is never counted and free-tier quota is under-counted. Fix not started; the exact fix design is for the next implementer, checked against the reviewer's findings.
 Not re-run by the transcriber: no tests (owner instruction: usage nearly exhausted).
+
+### QA-003 — T-003 TypeScript (status-only patch) — Claude Code — 2026-12-15
+Reviewed: T003-status-only.patch against e8481f9 (static review only; no tests run by this reviewer; patch applied unchanged and committed in the checkpoint after e8481f9).
+Verdict: **TypeScript PASS** (no blocking defects). **T-003 as a whole is NOT complete**: the SQL 079 draft is `changes_required`.
+Verified by reading: pricing failures (returned or thrown) cannot block status writes; guarded transitions give no duplicates; fan-out and broadcast mirror keep running because nothing throws; late/partial pricing filled per null column; parked evidence retained on status failure; tests cover these.
+Test evidence relayed by ChatGPT Work (not re-run by Claude Code): typecheck PASS; changed-file lint PASS; 107/107 focused tests PASS; full suite 2167 passed, 1 pre-existing failure (T-014).
+Non-blocking TypeScript limitations:
+- If a transport error hides a commit that succeeded, that one message.status_updated fan-out is lost (never duplicated).
+- No route-level test that broadcast/fan-out continue after a pricing failure (holds because nothing throws).
+- On a database without 078, each priced status logs a failed pricing write (noise).
+- Per-column pricing fill is not atomic and can combine evidence from different events (type from one, subtype from another).
+SQL 079 findings (draft patch kept locally, not committed):
+- BLOCKING (079 draft, QA-003b): count_late_free_delivery() uses RAISE EXCEPTION / STRICT in a BEFORE UPDATE trigger, so missing whatsapp_config, blank phone, NULL delivered_at (all messages delivered before 078) or a quota-row account mismatch aborts the whole message UPDATE, losing the status advance. 078's trigger swallows errors (EXCEPTION WHEN OTHERS); 079 must do the same: skip the count, RETURN NEW, RAISE WARNING.
+- Dry run must add cases: NULL delivered_at, no whatsapp_config, account mismatch (each: UPDATE succeeds, no count), plus concurrent duplicate pricing on separate connections and a month boundary.
+- Non-blocking SQL: late pricing_type = free_entry_point does not confirm the CTWA window; late pricing is not propagated to followup_jobs (both conservative). Trigger order relies on the alphabetical name messages_count_late_free < messages_track_delivery; document it. 078 pre-existing: its error handler can leave quota_counted_at set after a rolled-back increment (under-count).

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   applyMessageStatus,
@@ -9,7 +9,10 @@ import {
 
 type Row = Record<string, unknown>
 
-function fakeDb(tables: Record<string, Row[]>) {
+function fakeDb(
+  tables: Record<string, Row[]>,
+  fail?: (table: string, patch: Row) => boolean,
+) {
   const columnOf = (column: string) =>
     column === 'conversations.account_id' ? 'account_id' : column
 
@@ -32,6 +35,7 @@ function fakeDb(tables: Record<string, Row[]>) {
         return builder
       },
       upsert(row: Row, options: { onConflict: string }) {
+        if (fail?.(table, row)) return Promise.resolve({ error: { message: 'mock error' } })
         const keys = options.onConflict.split(',')
         const exists = rows().some((r) => keys.every((k) => r[k] === row[k]))
         if (!exists) rows().push({ created_at: new Date().toISOString(), ...row })
@@ -39,6 +43,10 @@ function fakeDb(tables: Record<string, Row[]>) {
       },
       eq(column: string, value: unknown) {
         filters.push((row) => row[columnOf(column)] === value)
+        return builder
+      },
+      is(column: string, value: null) {
+        filters.push((row) => (row[column] ?? null) === value)
         return builder
       },
       neq(column: string, value: unknown) {
@@ -53,7 +61,10 @@ function fakeDb(tables: Record<string, Row[]>) {
         filters.push((row) => String(row[column]) < value)
         return builder
       },
-      then(resolve: (result: { data: Row[]; error: null }) => unknown) {
+      then(resolve: (result: { data: Row[]; error: null | { message: string } }) => unknown) {
+        if (action.kind === 'update' && fail?.(table, action.patch ?? {})) {
+          return Promise.resolve({ data: [], error: { message: 'mock error' } }).then(resolve)
+        }
         const hit = matching()
         if (action.kind === 'update') hit.forEach((row) => Object.assign(row, action.patch))
         if (action.kind === 'delete') tables[table] = rows().filter((row) => !hit.includes(row))
@@ -238,10 +249,43 @@ describe('pricing on status updates', () => {
     expect(tables.messages[0]).not.toHaveProperty('pricing_type')
   })
 
-  it('does not store pricing from a status that cannot advance the row', async () => {
-    const tables = { messages: [message({ status: 'read' })] }
-    await applyMessageStatus(fakeDb(tables), 'acc-1', status({ pricing }))
-    expect(tables.messages[0]).not.toHaveProperty('pricing_type')
+  it.each(['read', 'delivered'])('enriches %s without regression or fan-out', async (current) => {
+    const tables = { messages: [message({ status: current }), message({ id: 'other', account_id: 'acc-2' })] }
+    const db = fakeDb(tables)
+    for (const stage of ['delivered', 'sent', 'delivered']) {
+      expect(await applyMessageStatus(db, 'acc-1', status({ status: stage, pricing }))).toEqual([])
+    }
+    expect(tables.messages[0]).toMatchObject({ status: current, pricing_subtype: 'free_tier' })
+    expect(tables.messages[1]).not.toHaveProperty('pricing_type')
+  })
+
+  it('preserves existing evidence while advancing with partial overlap', async () => {
+    const tables = { messages: [message({ pricing_model: 'original' })] }
+    expect(await applyMessageStatus(fakeDb(tables), 'acc-1', status({ pricing }))).toHaveLength(1)
+    expect(tables.messages[0]).toMatchObject({ status: 'delivered', pricing_model: 'original', pricing_subtype: 'free_tier' })
+  })
+
+  it('reports one transition when competing updates supply complementary fields', async () => {
+    const tables = { messages: [message()] }
+    const db = fakeDb(tables)
+    const results = await Promise.all([status(), status({ pricing })].map((event) =>
+      applyMessageStatus(db, 'acc-1', event)))
+    expect(results.flat()).toHaveLength(1)
+    expect(tables.messages[0]).toMatchObject({ status: 'delivered', pricing_subtype: 'free_tier' })
+  })
+
+  it('enriches duplicate parked events and folds them into an already read message', async () => {
+    const tables: Record<string, Row[]> = {}
+    const db = fakeDb(tables)
+    await applyMessageStatus(db, 'acc-1', status())
+    await applyMessageStatus(db, 'acc-2', status())
+    await applyMessageStatus(db, 'acc-1', status({ pricing: parseMessagePricing({ subtype: 'free_tier' }) }))
+    await applyMessageStatus(db, 'acc-1', status({ status: 'read', pricing: parseMessagePricing({ category: 'service' }) }))
+    tables.messages = [message({ status: 'read' })]
+    expect(await applyPendingMessageStatuses(db, 'acc-1', 'wamid.1')).toEqual([])
+    expect(tables.messages[0]).toMatchObject({ status: 'read', pricing_subtype: 'free_tier', pricing_category: 'service' })
+    expect(tables.pending_message_statuses).toHaveLength(1)
+    expect(tables.pending_message_statuses[0]).not.toHaveProperty('pricing_subtype')
   })
 
   it('parks pricing with an early status, and omits pricing keys when there is none', async () => {
@@ -275,5 +319,61 @@ describe('pricing on status updates', () => {
     }
     await applyPendingMessageStatuses(fakeDb(tables), 'acc-1', 'wamid.1')
     expect(tables.messages[0]).toMatchObject({ status: 'delivered', pricing_type: 'free_customer_service' })
+  })
+})
+
+describe('pricing write failures', () => {
+  const pricing = parseMessagePricing({ subtype: 'free_tier', category: 'service' })
+  const priced = (_table: string, patch: Row) => Object.keys(patch).some((key) => key.startsWith('pricing_'))
+
+  it.each(['returned', 'thrown'])('keeps the read transition on %s pricing errors', async (mode) => {
+    const tables = { messages: [message({ status: 'delivered' })] }
+    const db = fakeDb(tables, (table, patch) => {
+      if (!priced(table, patch)) return false
+      if (mode === 'thrown') throw new Error('transport details')
+      return true
+    })
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const event = status({ status: 'read', pricing })
+      expect(await applyMessageStatus(db, 'acc-1', event)).toHaveLength(1)
+      expect(tables.messages[0].status).toBe('read')
+      expect(await applyMessageStatus(db, 'acc-1', event)).toEqual([])
+      expect(log).toHaveBeenCalled()
+      expect(JSON.stringify(log.mock.calls)).not.toContain('transport details')
+    } finally {
+      log.mockRestore()
+    }
+  })
+
+  it('reports a successful transition even when late enrichment of another row fails', async () => {
+    const tables = { messages: [message(), message({ id: 'm2', status: 'read' })] }
+    const db = fakeDb(tables, (table, patch) => !patch.status && priced(table, patch))
+    const result = await applyMessageStatus(db, 'acc-1', status({ pricing }))
+    expect(result.map((row) => row.id)).toEqual(['m1'])
+    expect(tables.messages.map((row) => row.status)).toEqual(['delivered', 'read'])
+  })
+
+  it('parks the original failure without pricing when the priced insert fails', async () => {
+    const tables: Record<string, Row[]> = {}
+    const db = fakeDb(tables, priced)
+    await applyMessageStatus(db, 'acc-1', status({
+      status: 'failed', pricing, failure: { code: 123, title: 'test', details: null },
+    }))
+    expect(tables.pending_message_statuses[0]).toMatchObject({ status: 'failed', error_code: 123 })
+    tables.messages = [message()]
+    expect(await applyPendingMessageStatuses(db, 'acc-1', 'wamid.1')).toHaveLength(1)
+    expect(tables.messages[0]).toMatchObject({ status: 'failed', error_code: 123 })
+  })
+
+  it('retains parked evidence if even the unpriced transition fails', async () => {
+    const tables: Record<string, Row[]> = {}
+    await applyMessageStatus(fakeDb(tables), 'acc-1', status({ pricing }))
+    tables.messages = [message()]
+    const db = fakeDb(tables, (table) => table === 'messages')
+    expect(await applyPendingMessageStatuses(db, 'acc-1', 'wamid.1')).toEqual([])
+    expect(tables.pending_message_statuses).toHaveLength(1)
+    expect(await applyPendingMessageStatuses(fakeDb(tables), 'acc-1', 'wamid.1')).toHaveLength(1)
+    expect(tables.pending_message_statuses).toHaveLength(0)
   })
 })

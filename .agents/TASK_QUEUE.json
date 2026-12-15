@@ -147,30 +147,34 @@
         "src/app/api/whatsapp/webhook/route.test.ts",
         "src/app/api/whatsapp/webhook/account-scope.test.ts (mock only)",
         "NEXT_TASK.md and PROJECT_STATUS.md status lines",
-        ".agents/**"
+        ".agents/**",
+        "supabase/migrations/079_late_pricing.sql (new, owner-approved draft only; no DB execution without approval)",
+        "scripts/followups-dev/dry-run-079.mjs"
       ],
       "related_commits": [
-        "e1c6563628382ad83dc0be8088eb91a50fd8305f"
+        "e1c6563628382ad83dc0be8088eb91a50fd8305f",
+        "e8481f9 (QA-002 record)"
       ],
       "required_tests": [
         "npm run typecheck",
         "npm run lint",
         "npm test"
       ],
-      "review_status": "changes_required",
+      "review_status": "ts_pass_sql_079_open",
       "owner_approval_required": false,
       "order": 3,
       "owner_approved": "2026-12-15 (Q-001)",
       "results": {
-        "typecheck": "pass",
-        "unit_tests": "2158 passed, 1 failed (pre-existing, T-014)",
-        "lint": "0 errors in changed files; repo has 1 pre-existing error in custom-worker.ts",
+        "typecheck": "pass (relayed)",
+        "unit_tests": "2167 passed, 1 pre-existing failure T-014 (relayed by ChatGPT Work, not re-run)",
+        "lint": "changed files pass (relayed)",
         "not_tested": [
           "dev database / real Meta payload",
           "handset",
           "deployment"
         ],
-        "note": "Phone number not passed: no messages column; 078 trigger resolves it from whatsapp_config."
+        "note": "Phone number not passed: no messages column; 078 trigger resolves it from whatsapp_config.",
+        "focused_tests": "107/107 pass (relayed)"
       },
       "review_history": [
         {
@@ -178,11 +182,26 @@
           "reviewer": "chatgpt-work",
           "commit": "e1c6563628382ad83dc0be8088eb91a50fd8305f",
           "verdict": "changes_required"
+        },
+        {
+          "qa": "QA-003",
+          "reviewer": "claude-code",
+          "scope": "TypeScript status-only patch, static review",
+          "verdict": "ts_pass"
         }
       ],
       "required_changes": [
-        "Late-pricing / quota-accounting issue (as relayed by the owner; the reviewer's full text is not stored in the repo): pricing that arrives after the status was already applied, or on a status that cannot advance the row, is dropped (the limitation the implementer documented). The 078 trigger counts a free-tier delivery only when the row is delivered/read with pricing_subtype = free_tier and quota_counted_at is null, so a delivery whose pricing arrives late is never counted and free-tier quota is under-counted. Fix not started; the exact fix design is for the next implementer, checked against the reviewer's findings."
-      ]
+        "Correct SQL migration 079 (blocking: exceptions abort the UPDATE; see QA_REPORT QA-003 SQL findings)",
+        "Add dry-run regression cases and obtain owner approval before any database execution",
+        "Independent review of corrected 079 before T-003 can reach review again"
+      ],
+      "non_blocking_limitations": [
+        "If a transport error hides a commit that succeeded, that one message.status_updated fan-out is lost (never duplicated).",
+        "No route-level test that broadcast/fan-out continue after a pricing failure (holds because nothing throws).",
+        "On a database without 078, each priced status logs a failed pricing write (noise).",
+        "Per-column pricing fill is not atomic and can combine evidence from different events (type from one, subtype from another)."
+      ],
+      "blocker": "SQL 079 correction; no database execution without owner approval."
     },
     {
       "id": "T-004",
