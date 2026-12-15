@@ -10,7 +10,7 @@ Uses only existing subscriptions, local files and Git. No servers, APIs, MCP ser
 | Codex | Development, code review, task continuation | yes, when it holds the claim |
 | ChatGPT Work | Planning, strategy, independent QA | **no** (read-only reviewer by default; write access is owner decision Q-004, pending) |
 
-Access status (see T-001 / T-002 evidence in `TASK_QUEUE.json` and `QA_REPORT.md`): ChatGPT Work has verified local read, Git inspection and source inspection; write access and push are **unverified**; test execution was blocked by its strict read-only mode. Codex access is unverified.
+Access status (see T-001 / T-002 evidence in `TASK_QUEUE.json` and `QA_REPORT.md`): ChatGPT Work has verified local read, Git inspection and source inspection; write access and push are **unverified**; test execution was blocked by its strict read-only mode. Read-only access passed independent QA-001 (T-001 done); write is decision Q-004, pending. Codex access is unverified (T-002).
 
 ## Read-only reviewer workflow (no repository edits needed)
 A reviewer who may not edit files (e.g. ChatGPT Work under Q-004) works like this:

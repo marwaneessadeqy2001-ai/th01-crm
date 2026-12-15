@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "updated": "2026-12-15",
-  "baseline_commit": "0be992f",
+  "baseline_commit": "81641c9",
   "note": "A JSON assignment is NOT a lock; the pilot uses one editing agent at a time. Statuses: pending, in_progress, review, done, blocked, changes_required, cancelled. No application task has been started. Task order and depends_on follow NEXT_TASK.md (see PROTOCOL.md 'Task ordering'). Read-only reviewers: see PROTOCOL.md reviewer workflow.",
   "active_editor": null,
   "tasks": [
@@ -10,7 +10,7 @@
       "title": "Multi-agent coordination setup",
       "description": "Create shared agent entry point, protocol and task queue.",
       "priority": "high",
-      "status": "review",
+      "status": "done",
       "assigned_agent": null,
       "suggested_agent": "claude-code",
       "depends_on": [],
@@ -26,7 +26,8 @@
         ".gitignore"
       ],
       "related_commits": [
-        "see git log: commit following b8aea83"
+        "0be992f",
+        "81641c9ead4fe8559a48810ffc15f6e8d6b0b90e"
       ],
       "required_tests": [
         "JSON parse",
@@ -36,7 +37,7 @@
         ".gitignore rule check (.dev.vars)",
         "canonical-pointer check of .agents/PROJECT_STATUS.md"
       ],
-      "review_status": "changes_applied_pending_reverification",
+      "review_status": "pass",
       "owner_approval_required": false,
       "order": 0,
       "review_history": [
@@ -45,22 +46,27 @@
           "reviewer": "chatgpt-work",
           "commit": "0be992f",
           "verdict": "changes_required"
+        },
+        {
+          "qa": "QA-001",
+          "reviewer": "chatgpt-work",
+          "commit": "81641c9ead4fe8559a48810ffc15f6e8d6b0b90e",
+          "verdict": "pass"
         }
       ]
     },
     {
       "id": "T-001",
-      "title": "Verify shared workspace access from ChatGPT Work",
+      "title": "Verify shared workspace access from ChatGPT Work (read-only)",
       "description": "ChatGPT Work confirms from its own environment that it can read AGENTS.md, .agents/* and the root status docs. Bootstrap task: no dependency on T-000 so the reviewer can be onboarded first.",
       "priority": "high",
-      "status": "pending",
+      "status": "done",
       "assigned_agent": null,
       "suggested_agent": "chatgpt-work",
       "depends_on": [],
       "acceptance_criteria": [
-        "Read access: verified (see evidence)",
-        "Write/push: remains unverified until owner decision Q-004 and a test from its environment",
-        "Record HEAD hash and the first line of HANDOFF.md as read from its environment"
+        "Read access verified from its environment (QA-001)",
+        "Write/push NOT part of this task: unverified, tracked under owner decision Q-004"
       ],
       "allowed_scope": [
         ".agents/QA_REPORT.md",
@@ -70,7 +76,7 @@
       "required_tests": [
         "Run from the ChatGPT Work environment; no access claimed until it reports"
       ],
-      "review_status": "not_started",
+      "review_status": "pass",
       "owner_approval_required": true,
       "order": 1,
       "bootstrap": true,
@@ -79,7 +85,16 @@
         "Verified: Git inspection",
         "Verified: source inspection",
         "Unverified: write access and push",
-        "Blocked: Vitest execution (strict read-only mode, stopped before tests started)"
+        "Blocked: Vitest execution (strict read-only mode, stopped before tests started)",
+        "QA-001 2026-12-15: PASS for read-only workspace access at 81641c9"
+      ],
+      "review_history": [
+        {
+          "qa": "QA-001",
+          "reviewer": "chatgpt-work",
+          "commit": "81641c9ead4fe8559a48810ffc15f6e8d6b0b90e",
+          "verdict": "pass_read_only_only"
+        }
       ]
     },
     {

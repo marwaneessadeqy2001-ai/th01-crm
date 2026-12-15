@@ -31,3 +31,18 @@ Resolution: addressed in the correction commit that follows 0be992f (see `git lo
 - Migration 078 dev dry run: 84/84 checks, rolled back, repeated after apply.
 - Quota concurrency: 12 connections vs limit 5 granted exactly 5.
 - Not run after 078: unit suite (no app code changed). Concurrent `claim` of one job and signed-in staff functions untested.
+
+### QA-001 — T-000 re-verification and T-001 read-only access — ChatGPT Work — 2026-12-15 (transcribed by Claude Code from the owner's instruction)
+Commit reviewed: 81641c9ead4fe8559a48810ffc15f6e8d6b0b90e (the QA-000 correction commit, which follows 0be992f)
+Verdict: **T-000 PASS. T-001 PASS for read-only workspace access only.**
+Evidence reported by the reviewer:
+- Correct branch and clean working tree.
+- 14 unique tasks, valid JSON, no dependency cycles.
+- 8/8 canonical reference targets verified.
+- Git diff check passed.
+- Limited secret scan found no matches.
+- All blocking QA-000 findings resolved.
+- Shared workspace, Git and source inspection verified.
+Not verified / not run: write access and push (unverified); application tests (not run).
+Unresolved defects: none reported.
+Status changes applied per protocol: T-000 `review` -> `done`; T-001 `pending` -> `done` with scope limited to read-only access. T-002, T-003 and Q-004 unchanged.

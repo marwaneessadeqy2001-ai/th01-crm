@@ -1,13 +1,13 @@
 # Handoff
 
-Last updated: 2026-12-15 by Claude Code (T-000 correction after QA-000 `changes_required`).
+Last updated: 2026-12-15 by Claude Code (record QA-001; T-000 and T-001 done).
 
 ## Git state at handoff
-- Branch `th01/setup-fixes`. Application baseline `b8aea83`. The coordination commit is the one after it: run `git log --oneline -3` for its hash (a file cannot contain its own commit hash).
+- Branch `th01/setup-fixes`. Application baseline `b8aea83`. Reviewed coordination commits: `0be992f` (setup) and `81641c9ead4fe8559a48810ffc15f6e8d6b0b90e` (QA-000 correction, independently reviewed in QA-001). A later commit records QA-001; run `git log --oneline -4` for its hash (a file cannot contain its own commit hash).
 - Working tree should be clean; if not, someone changed files after this handoff — inspect before editing.
 
 ## What exists
-Coordination infrastructure only: `AGENTS.md`, `CLAUDE.md`, `.agents/*`, one `.gitignore` line (`.agents/local/`). No application, database, deployment or VPS change was made.
+Coordination infrastructure only: `AGENTS.md`, `CLAUDE.md`, `.agents/*`, `.gitignore` entries for `.agents/local/`, `.dev.vars`, `.dev.vars.*`. No application, database, deployment or VPS change was made.
 
 ## Current active editor
 None. Next claimant must set it in this file and in `TASK_QUEUE.json`.
@@ -18,8 +18,10 @@ None. Next claimant must set it in this file and in `TASK_QUEUE.json`.
 3. Pick the first `pending` task in `TASK_QUEUE.json` whose dependencies are `done` and whose owner-approval flag is satisfied.
 
 ## Exact next action
-1. T-000 stays in `review`: a reviewer re-verifies the correction commit (read-only workflow in `PROTOCOL.md`; the owner or active editor transcribes the verdict into `QA_REPORT.md`).
-2. Owner decides Q-004 (ChatGPT Work write access; pending) and Q-001 (start T-003).
+T-000 and T-001 are `done` (QA-001, see `QA_REPORT.md`). Open items, all owner-driven:
+1. T-002: Codex access still unverified; stays `pending` until independently verified.
+2. Q-004: ChatGPT Work stays a read-only reviewer; write/push unverified; decision pending.
+3. Q-001: T-003 stays `pending` until the owner approves starting it.
 No application task has been started.
 
 ## Next application task (not started)
@@ -34,4 +36,4 @@ Recorded in the final commit report: JSON validity, task-dependency consistency,
 - Repo is public.
 
 ## Blockers
-None for coordination. ChatGPT Work / Codex access unverified.
+None for coordination. ChatGPT Work: read-only access verified (QA-001), write/push unverified, application tests not run by it. Codex access unverified (T-002).
