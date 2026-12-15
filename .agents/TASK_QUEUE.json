@@ -1,0 +1,410 @@
+{
+  "schema_version": 1,
+  "updated": "2026-12-15",
+  "baseline_commit": "b8aea83",
+  "note": "A JSON assignment is NOT a lock; the pilot uses one editing agent at a time. Statuses: pending, in_progress, review, done, blocked, changes_required, cancelled. No application task has been started.",
+  "active_editor": null,
+  "tasks": [
+    {
+      "id": "T-000",
+      "title": "Multi-agent coordination setup",
+      "description": "Create shared agent entry point, protocol and task queue.",
+      "priority": "high",
+      "status": "review",
+      "assigned_agent": null,
+      "suggested_agent": "claude-code",
+      "depends_on": [],
+      "acceptance_criteria": [
+        "Files in .agents/ plus AGENTS.md/CLAUDE.md exist",
+        "JSON valid; no secrets; diff limited to coordination files"
+      ],
+      "allowed_scope": [
+        "AGENTS.md",
+        "CLAUDE.md",
+        ".agents/**",
+        ".gitignore"
+      ],
+      "related_commits": [
+        "see git log: commit following b8aea83"
+      ],
+      "required_tests": [
+        "JSON parse",
+        "link check",
+        "secret scan",
+        "git diff scope"
+      ],
+      "review_status": "pending_independent_qa",
+      "owner_approval_required": false
+    },
+    {
+      "id": "T-001",
+      "title": "Verify shared workspace access from ChatGPT Work",
+      "description": "ChatGPT Work confirms from its own environment that it can read AGENTS.md, .agents/* and the root status docs.",
+      "priority": "high",
+      "status": "pending",
+      "assigned_agent": null,
+      "suggested_agent": "chatgpt-work",
+      "depends_on": [
+        "T-000"
+      ],
+      "acceptance_criteria": [
+        "ChatGPT Work quotes the current HEAD hash and the first line of .agents/HANDOFF.md",
+        "Access mode (read-only or write) recorded in DECISIONS.md Q-004"
+      ],
+      "allowed_scope": [
+        ".agents/QA_REPORT.md",
+        ".agents/DECISIONS.md"
+      ],
+      "related_commits": [],
+      "required_tests": [
+        "Run from the ChatGPT Work environment; no access claimed until it reports"
+      ],
+      "review_status": "not_started",
+      "owner_approval_required": true
+    },
+    {
+      "id": "T-002",
+      "title": "Verify repository access from Codex",
+      "description": "Codex opens the repo on th01/setup-fixes, reads the entry files and reports branch, HEAD and git status without editing.",
+      "priority": "high",
+      "status": "pending",
+      "assigned_agent": null,
+      "suggested_agent": "codex",
+      "depends_on": [
+        "T-000"
+      ],
+      "acceptance_criteria": [
+        "Codex reports HEAD hash and a clean status",
+        "Codex states whether it can run npm run typecheck and npm test locally"
+      ],
+      "allowed_scope": [
+        ".agents/QA_REPORT.md",
+        ".agents/HANDOFF.md"
+      ],
+      "related_commits": [],
+      "required_tests": [
+        "git log -1 and git status --short from the Codex environment"
+      ],
+      "review_status": "not_started",
+      "owner_approval_required": false
+    },
+    {
+      "id": "T-003",
+      "title": "Phase 5.3: status webhook passes Meta pricing fields",
+      "description": "Pass pricing.type/category/subtype/model and phone number in the status update patch and the parked-status path so pricing columns and the free-tier counter fill.",
+      "priority": "high",
+      "status": "pending",
+      "assigned_agent": null,
+      "suggested_agent": "claude-code",
+      "depends_on": [
+        "T-000"
+      ],
+      "acceptance_criteria": [
+        "Pricing fields stored on status updates and parked statuses",
+        "Unit tests cover present, absent and malformed pricing",
+        "Existing status behaviour unchanged",
+        "No production or deploy action"
+      ],
+      "allowed_scope": [
+        "message-status-sync.ts",
+        "webhook/route.ts",
+        "related unit tests"
+      ],
+      "related_commits": [],
+      "required_tests": [
+        "npm run typecheck",
+        "npm run lint",
+        "npm test"
+      ],
+      "review_status": "not_started",
+      "owner_approval_required": true
+    },
+    {
+      "id": "T-004",
+      "title": "Phase 5.3: follow-up runner",
+      "description": "One extra pass in the automations cron: followup_settle, followup_claim_due, then per job followup_begin_send, send via the existing outbound guard (origin automation), followup_record_result. Fake-Meta E2E on dev.",
+      "priority": "high",
+      "status": "pending",
+      "assigned_agent": null,
+      "suggested_agent": "claude-code",
+      "depends_on": [
+        "T-003"
+      ],
+      "acceptance_criteria": [
+        "Never resends an uncertain outcome",
+        "Respects 23 h window, max 2 per order, free-form text only",
+        "Kill switch and outbound guard honoured",
+        "Fake-Meta E2E passes on dev; no real message sent"
+      ],
+      "allowed_scope": [
+        "automations cron code",
+        "follow-up runner module",
+        "tests",
+        "scripts/followups-dev/**"
+      ],
+      "related_commits": [],
+      "required_tests": [
+        "typecheck",
+        "lint",
+        "test",
+        "fake-Meta E2E on dev"
+      ],
+      "review_status": "not_started",
+      "owner_approval_required": true
+    },
+    {
+      "id": "T-005",
+      "title": "Meta pricing analytics reconciliation",
+      "description": "Daily pricing_analytics job (whatsapp_business_management, FREE_CUSTOMER_SERVICE/SERVICE volume) calling quota_apply_reconciliation so shared-number follow-ups are not stuck at quota uncertain.",
+      "priority": "medium",
+      "status": "pending",
+      "assigned_agent": null,
+      "suggested_agent": "claude-code",
+      "depends_on": [
+        "T-003"
+      ],
+      "acceptance_criteria": [
+        "Reconciliation updates quota rows on dev",
+        "Failure leaves quota uncertain (fail closed)",
+        "Read-only Meta calls only, approved by owner"
+      ],
+      "allowed_scope": [
+        "reconciliation job module",
+        "tests"
+      ],
+      "related_commits": [],
+      "required_tests": [
+        "typecheck",
+        "lint",
+        "test",
+        "dev DB check"
+      ],
+      "review_status": "not_started",
+      "owner_approval_required": true
+    },
+    {
+      "id": "T-006",
+      "title": "Remaining Phase 5.3 automation: order-stage step and opt-out webhook",
+      "description": "Automation step Order stage calling order_write (bots capped at proof_received); user_preferences webhook (stop) calling followup_opt_out_set.",
+      "priority": "medium",
+      "status": "pending",
+      "assigned_agent": null,
+      "suggested_agent": "claude-code",
+      "depends_on": [
+        "T-004"
+      ],
+      "acceptance_criteria": [
+        "Bots cannot exceed proof_received",
+        "Opt-out recorded; only a person can clear it",
+        "Tests pass"
+      ],
+      "allowed_scope": [
+        "automation step code",
+        "webhook handler",
+        "tests"
+      ],
+      "related_commits": [],
+      "required_tests": [
+        "typecheck",
+        "lint",
+        "test"
+      ],
+      "review_status": "not_started",
+      "owner_approval_required": false
+    },
+    {
+      "id": "T-007",
+      "title": "Remaining Phase 5.3 UI",
+      "description": "Settings Follow-ups, rule editor, order dialog Follow-ups tab, manual task list, log and delivery view; screens at 1280/375/320.",
+      "priority": "medium",
+      "status": "pending",
+      "assigned_agent": null,
+      "suggested_agent": "codex",
+      "depends_on": [
+        "T-004"
+      ],
+      "acceptance_criteria": [
+        "Usable at 1280, 375 and 320 widths",
+        "Rule editor clears example flag on save",
+        "No activation without human action"
+      ],
+      "allowed_scope": [
+        "follow-ups UI",
+        "messages (i18n)",
+        "tests"
+      ],
+      "related_commits": [],
+      "required_tests": [
+        "typecheck",
+        "lint",
+        "test",
+        "visual check at three widths"
+      ],
+      "review_status": "not_started",
+      "owner_approval_required": false
+    },
+    {
+      "id": "T-008",
+      "title": "Independent QA and controlled handset testing",
+      "description": "Independent review of Phase 5.3 by a non-implementing agent, then an owner-approved handset test on the Meta test number, free in-window path only.",
+      "priority": "high",
+      "status": "pending",
+      "assigned_agent": null,
+      "suggested_agent": "chatgpt-work",
+      "depends_on": [
+        "T-004",
+        "T-005",
+        "T-006",
+        "T-007"
+      ],
+      "acceptance_criteria": [
+        "QA_REPORT verdict pass by a non-implementer",
+        "Handset test only with owner approval; webhook override cleared afterwards",
+        "Results recorded in root PROJECT_STATUS.md"
+      ],
+      "allowed_scope": [
+        ".agents/QA_REPORT.md",
+        "root PROJECT_STATUS.md"
+      ],
+      "related_commits": [],
+      "required_tests": [
+        "diff review",
+        "unit suite",
+        "handset checklist per docs/dev-webhook-tunnel.md"
+      ],
+      "review_status": "not_started",
+      "owner_approval_required": true
+    },
+    {
+      "id": "T-009",
+      "title": "Phase 5.4 Hybrid Sales AI Agent",
+      "description": "Design then implement the hybrid sales AI agent. Private spec is local and gitignored; the owner must provide it. No AI features enabled until approved.",
+      "priority": "medium",
+      "status": "blocked",
+      "assigned_agent": null,
+      "suggested_agent": "chatgpt-work",
+      "depends_on": [
+        "T-008"
+      ],
+      "acceptance_criteria": [
+        "Approved design in DECISIONS.md",
+        "Spec provided privately by owner",
+        "Implementation split into tasks before coding"
+      ],
+      "allowed_scope": [
+        "planning docs only until approved"
+      ],
+      "related_commits": [],
+      "required_tests": [
+        "to be defined at planning"
+      ],
+      "review_status": "not_started",
+      "owner_approval_required": true
+    },
+    {
+      "id": "T-010",
+      "title": "Phase 5.5 Sales Analytics",
+      "description": "Plan and implement sales analytics once 5.4 scope is approved.",
+      "priority": "low",
+      "status": "blocked",
+      "assigned_agent": null,
+      "suggested_agent": null,
+      "depends_on": [
+        "T-009"
+      ],
+      "acceptance_criteria": [
+        "Scope approved by owner",
+        "Split into tasks before coding"
+      ],
+      "allowed_scope": [
+        "to be defined"
+      ],
+      "related_commits": [],
+      "required_tests": [
+        "to be defined"
+      ],
+      "review_status": "not_started",
+      "owner_approval_required": true
+    },
+    {
+      "id": "T-011",
+      "title": "Phase 5.6 WhatsApp Admin AI Assistant",
+      "description": "Plan and implement the admin AI assistant; admin_ai role limits in the action registry apply.",
+      "priority": "low",
+      "status": "blocked",
+      "assigned_agent": null,
+      "suggested_agent": null,
+      "depends_on": [
+        "T-010"
+      ],
+      "acceptance_criteria": [
+        "Scope approved by owner",
+        "Respects action-registry role limits"
+      ],
+      "allowed_scope": [
+        "to be defined"
+      ],
+      "related_commits": [],
+      "required_tests": [
+        "to be defined"
+      ],
+      "review_status": "not_started",
+      "owner_approval_required": true
+    },
+    {
+      "id": "T-012",
+      "title": "Production readiness review",
+      "description": "Release review: apply migrations 073-078 to production before the code, deploy with kill switch ON, backup first, rollback plan. Imported-flow production is a separate decision.",
+      "priority": "high",
+      "status": "blocked",
+      "assigned_agent": null,
+      "suggested_agent": null,
+      "depends_on": [
+        "T-008"
+      ],
+      "acceptance_criteria": [
+        "Checklist approved by owner in DECISIONS.md",
+        "Backup and rollback verified",
+        "Dry run before production migration",
+        "Nothing deployed without explicit approval"
+      ],
+      "allowed_scope": [
+        "review docs only; production actions by owner"
+      ],
+      "related_commits": [],
+      "required_tests": [
+        "full test suite",
+        "migration dry run on dev"
+      ],
+      "review_status": "not_started",
+      "owner_approval_required": true
+    },
+    {
+      "id": "T-013",
+      "title": "Imported sales flows: remaining checks and production decision",
+      "description": "From NEXT_TASK.md: handset test of untested EPS paths, fallback path without migration 074, then owner decision on production.",
+      "priority": "low",
+      "status": "pending",
+      "assigned_agent": null,
+      "suggested_agent": null,
+      "depends_on": [
+        "T-000"
+      ],
+      "acceptance_criteria": [
+        "Untested EPS paths exercised with owner approval",
+        "Fallback path verified",
+        "Owner decision recorded"
+      ],
+      "allowed_scope": [
+        "docs; dev testing only"
+      ],
+      "related_commits": [],
+      "required_tests": [
+        "handset checklist (owner approval)",
+        "dev DB run without 074"
+      ],
+      "review_status": "not_started",
+      "owner_approval_required": true
+    }
+  ]
+}

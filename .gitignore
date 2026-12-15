@@ -54,3 +54,6 @@ TH01_CRM_AI_AGENT_SPEC.md
 
 # Generated knowledge graph (local tooling)
 graphify-out/
+
+# Local/private agent context (never commit)
+.agents/local/
