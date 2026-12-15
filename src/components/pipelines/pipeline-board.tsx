@@ -26,7 +26,8 @@ interface PipelineBoardProps {
   stages: PipelineStage[];
   deals: Deal[];
   onDealMoved: (dealId: string, newStageId: string) => void;
-  onAddDeal: (stageId: string) => void;
+  /** Omitted where deals are not created by hand (the orders board). */
+  onAddDeal?: (stageId: string) => void;
   onEditDeal: (deal: Deal) => void;
 }
 
@@ -198,7 +199,7 @@ function StageColumn({
   deals: Deal[];
   totalValue: number;
   currency: string;
-  onAddDeal: (stageId: string) => void;
+  onAddDeal?: (stageId: string) => void;
   onEditDeal: (deal: Deal) => void;
 }) {
   const t = useTranslations("Pipelines.board");
@@ -253,15 +254,17 @@ function StageColumn({
         )}
       </div>
 
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => onAddDeal(stage.id)}
-        className="mt-3 w-full justify-start border border-dashed border-border bg-transparent text-muted-foreground hover:border-border hover:bg-muted hover:text-foreground"
-      >
-        <Plus className="mr-1 h-3 w-3" />
-        {t("addDeal")}
-      </Button>
+      {onAddDeal && (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => onAddDeal(stage.id)}
+          className="mt-3 w-full justify-start border border-dashed border-border bg-transparent text-muted-foreground hover:border-border hover:bg-muted hover:text-foreground"
+        >
+          <Plus className="mr-1 h-3 w-3" />
+          {t("addDeal")}
+        </Button>
+      )}
     </div>
   );
 }

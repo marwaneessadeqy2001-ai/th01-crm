@@ -42,7 +42,8 @@
     "menuProfile": "프로필",
     "menuSettings": "설정",
     "menuSignOut": "로그아웃",
-    "products": "상품"
+    "products": "상품",
+    "orders": "주문"
   },
   "Header": {
     "dashboard": "대시보드",
@@ -60,7 +61,8 @@
     "menuProfile": "프로필",
     "menuSettings": "설정",
     "menuSignOut": "로그아웃",
-    "products": "상품"
+    "products": "상품",
+    "orders": "주문"
   },
   "ModeToggle": {
     "switchMode": "{mode} 모드로 전환"
@@ -1556,7 +1558,9 @@
         "uploadFailed": "업로드에 실패했습니다.",
         "fileTooLarge": "파일이 {size}MB입니다 — 제한은 16MB입니다.",
         "defaultOptionTitle": "옵션",
-        "optionN": "옵션 {n}"
+        "optionN": "옵션 {n}",
+        "orderStageLabel": "이 단계 이후 주문 상태",
+        "orderStageAuto": "자동 (결제 정보만)"
       },
       "categories": {
         "messaging": "메시징",
@@ -3155,5 +3159,61 @@
     "inUse": "플로우가 이 상품을 사용 중입니다. 대신 사용 안 함으로 바꾸세요.",
     "invalid": "이름, 코드, 가격을 확인하세요.",
     "readOnly": "관리자만 상품을 변경할 수 있습니다."
+  },
+  "Orders": {
+    "title": "주문",
+    "description": "고객과 상품별로 진행 중인 주문은 하나입니다. 결제와 배송은 직접 확인합니다.",
+    "noOrders": "주문 없음",
+    "newOrder": "새 주문…",
+    "exists": "이 고객은 이미 해당 상품의 진행 중인 주문이 있습니다.",
+    "empty": "아직 주문이 없습니다. 고객이 상품 플로우를 시작하면 표시됩니다.",
+    "product": "상품",
+    "allProducts": "모든 상품",
+    "status": "상태",
+    "moveTo": "이동",
+    "choose": "단계 선택…",
+    "history": "기록",
+    "back": "뒤로",
+    "yes": "확인",
+    "updated": "주문이 업데이트되었습니다",
+    "conflict": "그 사이에 주문이 변경되었습니다. 확인 후 다시 시도하세요.",
+    "payFirst": "먼저 결제를 확인하세요.",
+    "error": "주문을 업데이트할 수 없습니다.",
+    "loadError": "주문을 불러올 수 없습니다.",
+    "useDialog": "주문 창에서 이 변경을 확인하세요.",
+    "checkPayment": "고객 파일이 도착했습니다. 결제 증명이 아닙니다. 파일을 열고 계좌를 확인한 뒤 주문을 이동하세요.",
+    "statuses": {
+      "open": "진행 중",
+      "delivered": "배송 완료",
+      "cancelled": "취소됨",
+      "all": "전체"
+    },
+    "stages": {
+      "interested": "관심",
+      "preview_sent": "미리보기 발송",
+      "purchase_intent": "구매 의사",
+      "payment_info_sent": "결제 안내 발송",
+      "proof_received": "증빙 수신",
+      "paid": "결제 완료",
+      "preparing": "준비 중",
+      "delivered": "배송 완료",
+      "cancelled": "취소됨"
+    },
+    "confirm": {
+      "paid": "계좌에 입금된 것을 확인하시겠습니까?",
+      "delivered": "상품이 전달되었습니까? 주문이 종료됩니다.",
+      "cancelled": "이 주문을 취소할까요? 다시 열 수 없습니다."
+    },
+    "events": {
+      "payment_method": "다른 결제 수단 안내 발송",
+      "receipt_unassigned": "파일 수신, 주문 미확인",
+      "receipt_candidate": "파일 수신, 미확인"
+    },
+    "actors": {
+      "flow": "워크플로",
+      "user": "팀원",
+      "system": "자동"
+    },
+    "fileReceived": "파일 수신"
   }
 }

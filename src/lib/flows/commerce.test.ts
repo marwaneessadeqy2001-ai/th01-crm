@@ -6,6 +6,8 @@ const h = vi.hoisted(() => ({
   sent: [] as string[],
   read: [] as string[],
   failing: new Set<string>(),
+  orders: [] as Record<string, unknown>[],
+  orderError: false,
 }));
 
 vi.mock("./admin-client", async () => {
@@ -16,7 +18,11 @@ vi.mock("./admin-client", async () => {
       return {
         ...db,
         // As flow_start_run: the run plus the quoted price.
-        rpc: async (name: string) => {
+        rpc: async (name: string, args: Record<string, unknown>) => {
+          if (name === "order_record_flow_step") {
+            h.orders.push(args);
+            return { data: null, error: h.orderError ? { message: "down" } : null };
+          }
           if (name !== "flow_start_run") return { data: null, error: null };
           const run = { id: "r1", flow_id: "f1", account_id: "a1", user_id: "u1", contact_id: "c1", conversation_id: "v1", status: "active", current_node_key: "menu", vars: {}, reprompt_count: 0, transition_seq: 0 };
           h.tables.flow_runs.push(run);
@@ -81,6 +87,8 @@ beforeEach(() => {
   h.sent = [];
   h.read = [];
   h.failing = new Set();
+  h.orders = [];
+  h.orderError = false;
   h.tables = {
     flows: [structuredClone(flow)],
     flow_nodes: structuredClone(nodes),
@@ -171,5 +179,47 @@ describe("activation check", () => {
     expect(validateFlowForActivation(input, long, { catalog: named, productId: "p1" })).not.toEqual([]);
     // Without the catalog (the builder) a placeholder is not counted as text.
     expect(validateFlowForActivation(input, long)).toEqual([]);
+  });
+});
+
+describe("order stages from flow steps", () => {
+  it("records payment instructions, with the method, after they are sent", async () => {
+    await start();
+    expect(h.orders).toEqual([]);
+    await buy();
+    expect(h.orders).toEqual([
+      { p_run_id: expect.any(String), p_stage: "payment_info_sent", p_node_key: "pay", p_payment_code: "bank" },
+    ]);
+  });
+
+  it("records the stage chosen on a step", async () => {
+    h.tables.flow_nodes[0].config = { ...(h.tables.flow_nodes[0].config as object), order_stage: "preview_sent" };
+    await start();
+    expect(h.orders).toMatchObject([{ p_stage: "preview_sent", p_node_key: "menu", p_payment_code: null }]);
+  });
+
+  it("records nothing when the message was not sent", async () => {
+    await start();
+    h.tables.payment_methods = [];
+    await buy();
+    expect(h.orders).toEqual([]);
+  });
+
+  it("records nothing for a flow without a product", async () => {
+    h.tables.flows[0].product_id = null;
+    h.tables.flow_nodes[0].config = { text: "Menu", order_stage: "preview_sent", buttons: [{ reply_id: "buy", title: "Buy", next_node_key: "pay" }] };
+    await start();
+    expect(h.orders).toEqual([]);
+  });
+
+  it("still completes the reply when order tracking fails", async () => {
+    h.orderError = true;
+    await start();
+    await buy();
+    expect(h.sent).toEqual(["Price 99", "PAY TO TEST-000"]);
+    expect(h.tables.flow_runs[0].status).toBe("completed");
+    expect(h.tables.flow_run_events).toContainEqual(
+      expect.objectContaining({ payload: expect.objectContaining({ reason: "order_tracking_failed" }) }),
+    );
   });
 });

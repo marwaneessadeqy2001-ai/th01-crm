@@ -2,11 +2,17 @@
 
 _Updated 2026-12-14. **Deployed:** VPS release `fc986d0`, production database at migration 072. The imported-flows milestone (migrations 073–074) is in the repository but **not deployed**. Details: `PROJECT_STATUS.md`._
 
+## Phase 5.2 (orders) — built on dev, awaiting review
+Details: `PROJECT_STATUS.md`. Next:
+1. Approve and apply migration `077_order_receipt_candidates.sql` to dev, then run `RECEIPTS=1` order checks (a customer's file must only flag the order).
+2. Handset check on the Meta test number: the preview, price and payment steps move the order; a picture after payment details flags it but does not accept it.
+3. Phase 5.3 (follow-ups, AI) only after approval.
+
 ## Phase 5.1 (product catalog) — built on dev, awaiting review
 Details: `PROJECT_STATUS.md`. Next:
 1. Handset check on dev: each payment message shows its account digits in the right order.
 2. Phase 5.2 (orders) after approval.
-3. Later, production, each step approved: apply `073`, `074`, `075` **before** the code, deploy with the kill switch ON, create the commercial workspace's catalog, import the flows as drafts.
+3. Later, production, each step approved: apply `073` to `077` **before** the code, deploy with the kill switch ON, create the commercial workspace's catalog, import the flows as drafts.
 
 **Warning:** the Supabase CLI in this repo is linked to **production**. For dev use `npx supabase db push --db-url <dev>`, never a plain `db push`.
 

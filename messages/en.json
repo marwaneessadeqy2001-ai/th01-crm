@@ -42,7 +42,8 @@
     "menuProfile": "Profile",
     "menuSettings": "Settings",
     "menuSignOut": "Sign out",
-    "products": "Products"
+    "products": "Products",
+    "orders": "Orders"
   },
   "Header": {
     "dashboard": "Dashboard",
@@ -60,7 +61,8 @@
     "menuProfile": "Profile",
     "menuSettings": "Settings",
     "menuSignOut": "Sign out",
-    "products": "Products"
+    "products": "Products",
+    "orders": "Orders"
   },
   "ModeToggle": {
     "switchMode": "Switch to {mode} mode"
@@ -1556,7 +1558,9 @@
         "uploadFailed": "Upload failed.",
         "fileTooLarge": "File is {size} MB — limit is 16 MB.",
         "defaultOptionTitle": "Option",
-        "optionN": "Option {n}"
+        "optionN": "Option {n}",
+        "orderStageLabel": "Order stage after this step",
+        "orderStageAuto": "Automatic (payment details only)"
       },
       "categories": {
         "messaging": "Messaging",
@@ -3155,5 +3159,61 @@
     "inUse": "A flow uses this product. Switch it to inactive instead.",
     "invalid": "Check the name, code and price.",
     "readOnly": "Only admins can change products."
+  },
+  "Orders": {
+    "title": "Orders",
+    "description": "One open order per customer and product. Payment and delivery are confirmed by you.",
+    "noOrders": "No orders",
+    "newOrder": "New order…",
+    "exists": "This customer already has an open order for that product.",
+    "empty": "No orders yet. They appear when a customer starts a product flow.",
+    "product": "Product",
+    "allProducts": "All products",
+    "status": "Status",
+    "moveTo": "Move to",
+    "choose": "Choose a stage…",
+    "history": "History",
+    "back": "Back",
+    "yes": "Confirm",
+    "updated": "Order updated",
+    "conflict": "This order changed meanwhile. Check it and try again.",
+    "payFirst": "Confirm the payment first.",
+    "error": "Could not update the order.",
+    "loadError": "Could not load orders.",
+    "useDialog": "Confirm this change in the order window.",
+    "checkPayment": "A customer file arrived. It is not proof of payment: open it, check your account, then move the order.",
+    "statuses": {
+      "open": "Open",
+      "delivered": "Delivered",
+      "cancelled": "Cancelled",
+      "all": "All"
+    },
+    "stages": {
+      "interested": "Interested",
+      "preview_sent": "Preview sent",
+      "purchase_intent": "Purchase intent",
+      "payment_info_sent": "Payment instructions sent",
+      "proof_received": "Proof received",
+      "paid": "Paid",
+      "preparing": "Preparation",
+      "delivered": "Delivered",
+      "cancelled": "Cancelled"
+    },
+    "confirm": {
+      "paid": "Confirm that the money has arrived in your account?",
+      "delivered": "Confirm that the product was delivered? The order will be closed.",
+      "cancelled": "Cancel this order? It cannot be reopened."
+    },
+    "events": {
+      "payment_method": "Another payment method sent",
+      "receipt_unassigned": "File received, order not identified",
+      "receipt_candidate": "File received, not checked yet"
+    },
+    "actors": {
+      "flow": "Workflow",
+      "user": "Team member",
+      "system": "Automatic"
+    },
+    "fileReceived": "File received"
   }
 }

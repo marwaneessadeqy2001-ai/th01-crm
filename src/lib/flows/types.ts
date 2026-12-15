@@ -388,6 +388,8 @@ export interface FlowContext {
 export interface RunCommerce {
   productId: string | null;
   catalog: () => Promise<Catalog>;
+  /** Order updates in flight, chained so history keeps send order. */
+  orderWrite?: Promise<void>;
 }
 
 export interface DispatchInboundResult {

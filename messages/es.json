@@ -42,7 +42,8 @@
     "menuProfile": "Perfil",
     "menuSettings": "Configuración",
     "menuSignOut": "Cerrar sesión",
-    "products": "Productos"
+    "products": "Productos",
+    "orders": "Pedidos"
   },
   "Header": {
     "dashboard": "Panel",
@@ -60,7 +61,8 @@
     "menuProfile": "Perfil",
     "menuSettings": "Configuración",
     "menuSignOut": "Cerrar sesión",
-    "products": "Productos"
+    "products": "Productos",
+    "orders": "Pedidos"
   },
   "ModeToggle": {
     "switchMode": "Cambiar al modo {mode}"
@@ -1556,7 +1558,9 @@
         "uploadFailed": "Error al subir.",
         "fileTooLarge": "El archivo pesa {size} MB; el límite es 16 MB.",
         "defaultOptionTitle": "Opción",
-        "optionN": "Opción {n}"
+        "optionN": "Opción {n}",
+        "orderStageLabel": "Etapa del pedido tras este paso",
+        "orderStageAuto": "Automática (solo datos de pago)"
       },
       "categories": {
         "messaging": "Mensajería",
@@ -3155,5 +3159,61 @@
     "inUse": "Un flujo usa este producto. Desactívalo en su lugar.",
     "invalid": "Revisa el nombre, el código y el precio.",
     "readOnly": "Solo los administradores pueden cambiar productos."
+  },
+  "Orders": {
+    "title": "Pedidos",
+    "description": "Un pedido abierto por cliente y producto. Tú confirmas el pago y la entrega.",
+    "noOrders": "Sin pedidos",
+    "newOrder": "Nuevo pedido…",
+    "exists": "Este cliente ya tiene un pedido abierto de ese producto.",
+    "empty": "Aún no hay pedidos. Aparecen cuando un cliente inicia un flujo de producto.",
+    "product": "Producto",
+    "allProducts": "Todos los productos",
+    "status": "Estado",
+    "moveTo": "Mover a",
+    "choose": "Elige una etapa…",
+    "history": "Historial",
+    "back": "Volver",
+    "yes": "Confirmar",
+    "updated": "Pedido actualizado",
+    "conflict": "El pedido cambió entretanto. Revísalo e inténtalo de nuevo.",
+    "payFirst": "Confirma primero el pago.",
+    "error": "No se pudo actualizar el pedido.",
+    "loadError": "No se pudieron cargar los pedidos.",
+    "useDialog": "Confirma este cambio en la ventana del pedido.",
+    "checkPayment": "Llegó un archivo del cliente. No es prueba de pago: ábrelo, revisa tu cuenta y mueve el pedido.",
+    "statuses": {
+      "open": "Abiertos",
+      "delivered": "Entregados",
+      "cancelled": "Cancelados",
+      "all": "Todos"
+    },
+    "stages": {
+      "interested": "Interesado",
+      "preview_sent": "Vista previa enviada",
+      "purchase_intent": "Intención de compra",
+      "payment_info_sent": "Datos de pago enviados",
+      "proof_received": "Comprobante recibido",
+      "paid": "Pagado",
+      "preparing": "En preparación",
+      "delivered": "Entregado",
+      "cancelled": "Cancelado"
+    },
+    "confirm": {
+      "paid": "¿Confirmas que el dinero ha llegado a tu cuenta?",
+      "delivered": "¿Confirmas que el producto se entregó? El pedido se cerrará.",
+      "cancelled": "¿Cancelar este pedido? No se puede reabrir."
+    },
+    "events": {
+      "payment_method": "Se envió otro método de pago",
+      "receipt_unassigned": "Archivo recibido, pedido sin identificar",
+      "receipt_candidate": "Archivo recibido, sin revisar"
+    },
+    "actors": {
+      "flow": "Flujo",
+      "user": "Miembro del equipo",
+      "system": "Automático"
+    },
+    "fileReceived": "Archivo recibido"
   }
 }

@@ -41,6 +41,7 @@ import {
   UNRENDERED_KEYS,
   type Catalog,
 } from "@/lib/commerce/variables";
+import { orderStep } from "@/lib/commerce/orders";
 import {
   engineSendInteractiveButtons,
   engineSendInteractiveList,
@@ -660,6 +661,39 @@ async function renderConfig<T>(run: FlowRunRow, config: T): Promise<T> {
   );
 }
 
+/**
+ * Records on the customer's order a step Meta accepted. Runs beside the
+ * send loop: it never delays the next message or fails the run.
+ */
+function trackOrder(
+  db: AdminClient,
+  run: FlowRunRow,
+  node: FlowNodeRow,
+  timeline: Promise<void>[],
+): void {
+  const commerce = run.commerce;
+  const step = commerce?.productId ? orderStep(node.config) : null;
+  if (!commerce || !step) return;
+  const write = async () => {
+    try {
+      const { error } = await db.rpc("order_record_flow_step", {
+        p_run_id: run.id,
+        p_stage: step.stage,
+        p_node_key: node.node_key,
+        p_payment_code: step.paymentCode,
+      });
+      if (error) throw new Error(error.message);
+    } catch (err) {
+      await logEvent(db, run.id, "error", node.node_key, {
+        reason: "order_tracking_failed",
+        detail: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+  commerce.orderWrite = (commerce.orderWrite ?? Promise.resolve()).then(write);
+  timeline.push(commerce.orderWrite);
+}
+
 /** A message that needs a missing price or account goes to a person. */
 async function flagCatalogFailure(
   db: AdminClient,
@@ -758,6 +792,7 @@ async function advanceNodes(
           node_type: "send_message",
           whatsapp_message_id,
         });
+        trackOrder(db, run, node, timeline);
       } catch (err) {
         await logEvent(db, run.id, "error", node.node_key, {
           reason: "send_text_failed",
@@ -792,6 +827,7 @@ async function advanceNodes(
           media_type: cfg.media_type,
           whatsapp_message_id,
         });
+        trackOrder(db, run, node, timeline);
       } catch (err) {
         await logEvent(db, run.id, "error", node.node_key, {
           reason: "send_media_failed",
@@ -821,6 +857,7 @@ async function advanceNodes(
           node_type: "collect_input",
           whatsapp_message_id,
         });
+        trackOrder(db, run, node, timeline);
         const { data: msg } = await db
           .from("messages")
           .select("id")
@@ -919,6 +956,7 @@ async function advanceNodes(
       // node with nothing in flow_run_events.
       try {
         await sendButtonsAndSuspend(db, run, node);
+        trackOrder(db, run, node, timeline);
       } catch (err) {
         await logEvent(db, run.id, "error", node.node_key, {
           reason: "send_buttons_failed",
@@ -945,6 +983,7 @@ async function advanceNodes(
     if (node.node_type === "send_list") {
       try {
         await sendListAndSuspend(db, run, node);
+        trackOrder(db, run, node, timeline);
       } catch (err) {
         await logEvent(db, run.id, "error", node.node_key, {
           reason: "send_list_failed",

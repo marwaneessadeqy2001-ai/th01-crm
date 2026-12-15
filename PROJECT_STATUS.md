@@ -16,6 +16,21 @@ Goal: replace Garean (300 MAD/month) with 0 MAD setup and ≤ 50 MAD/month hosti
 
 ---
 
+## Phase 5.2: order management (development only, not deployed)
+
+An **order is a deal that has a product** (architecture B, as approved). No new order table; the existing pipeline board and deal tables are reused.
+
+- **Migration 076** (applied to **dev only**): `deals.product_id`, `order_stage`, `payment_method_id`, `paid_at/paid_by`, `delivered_at`, `cancelled_at`; an `Orders` pipeline per workspace (created on first use, stage keys fixed); append-only `order_events` (audit trail and the hook for later follow-ups/AI; nothing reads it yet).
+- **Rules in the database**, not the app: one open order per customer and product (unique index); price and currency are copied from the quote when the order is created and never change; every write goes through `order_write()` under an advisory lock, with an idempotency key; staff cannot insert, re-stage, re-price or delete orders through the table API; the history cannot be written or deleted from the app.
+- **Who sets what:** flows and the system only move an order *forward* and never past `proof_received`; `paid`, `preparing`, `delivered` and `cancelled` are set by a staff member (agent or above) through `order_set_stage`, with the stage they saw (a stale view is refused). Preparation and delivery need confirmed payment. A mistaken payment can be withdrawn before delivery.
+- **Flows:** starting a product flow records "interested" inside `flow_start_run` (no extra round trip). After Meta accepts a step, `order_record_flow_step` records the stage, outside the reply path. A message containing `{{payment.<code>}}` records "payment instructions" and the method automatically; "preview sent" and "purchase intent" are chosen per step in the flow builder ("Order stage after this step"). Both imported drafts are set up (dev): preview document step and the price/payment-choice step.
+- **UI:** Orders board (`/orders`, product and status filters, reuses the pipeline board; payment, delivery and cancellation are confirmed in a dialog, never by a drag), order dialog with history, "Orders" section in the inbox sidebar with "New order…".
+- **Migration 077** (written, **not yet applied, awaiting approval**): a customer's image or document is only recorded as a *candidate receipt* (flag + event). It never changes the stage, so a random photo cannot become "proof received". Without 077, 076 moves to "proof received" on any image or document after payment details (never to "paid").
+- **Tests (dev):** 68/68 order checks pass (access, roles, direct-write refusals, manual payment/delivery, 16 simultaneous creations → one order, simultaneous flow steps, two people changing one order, 8 simultaneous deliveries of one event). Unit/regression: 2148 pass. Replay of all 24 imported-flow paths: payloads byte-identical, same database calls before the first send; +1 call per tracked step, after the send. Timing unchanged within noise (keyword median 552 ms, tap 555 ms on the dev PC).
+- **Screens checked** (headless Chrome, 1280/375/320, fictional Arabic and long names): no overflow, no page errors.
+- **Not done / limits:** automations do not update orders (only flows); a send that Meta accepts but later fails to deliver still counts as sent; column totals use the workspace default currency; board shows the newest 500 orders; no handset test of the new stages yet; no follow-ups, AI or automatic delivery (Phase 5.3+).
+- **Production later (each step approved):** apply 073 to 077 before the code, deploy with the kill switch ON.
+
 ## Phase 5.1: product catalog (development only, not deployed)
 Approved design: catalog plus orders on `deals`. `TH01_CRM_AI_AGENT_SPEC.md` is the official AI specification (private, gitignored, kept on the owner's PC).
 

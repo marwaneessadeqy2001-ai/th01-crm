@@ -96,6 +96,9 @@ for (const { item, flow, nodes } of plans) {
         if (typeof next[field] === 'string') next[field] = next[field].replace(amount, '{{product.price}}')
       }
     }
+    // Which order stage sending this step records (preview, purchase intent).
+    const stage = item.orderStages?.[node.node_key];
+    if (stage) next.order_stage = stage;
     if (JSON.stringify(next) !== JSON.stringify(node.config)) {
       changes.push({ flow: flow.name, node_key: node.node_key, id: node.id, config: next })
     }

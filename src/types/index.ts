@@ -396,6 +396,8 @@ export interface PipelineStage {
   name: string;
   position: number;
   color: string;
+  /** Set on the stages of the Orders pipeline. */
+  stage_key?: string | null;
   created_at: string;
 }
 
@@ -419,6 +421,12 @@ export interface Deal {
   notes?: string;
   expected_close_date?: string;
   status?: DealStatus;
+  /** Set on orders: deals that sell a catalog product (migration 076). */
+  product_id?: string | null;
+  order_stage?: import('@/lib/commerce/orders').OrderStage | null;
+  paid_at?: string | null;
+  /** A customer file arrived after payment details: unverified. */
+  last_file_at?: string | null;
   created_at: string;
   updated_at?: string;
   contact?: Contact;

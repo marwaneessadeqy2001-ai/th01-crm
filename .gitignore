@@ -51,3 +51,6 @@ supabase/.temp/
 
 # Private planning documents: never publish (the repository is public).
 TH01_CRM_AI_AGENT_SPEC.md
+
+# Generated knowledge graph (local tooling)
+graphify-out/

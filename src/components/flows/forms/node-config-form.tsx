@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslations } from "next-intl";
+import { FLOW_ORDER_STAGES } from "@/lib/commerce/orders";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -65,12 +66,32 @@ interface NodeConfigFormProps {
 
 const SUSPENDING_TYPES = new Set(["send_buttons", "send_list", "collect_input"]);
 
+const SENDING_TYPES = new Set(["send_message", "send_media", "send_buttons", "send_list", "collect_input"]);
+
 export function NodeConfigForm(props: Parameters<typeof NodeTypeForm>[0]) {
   const t = useTranslations("Flows.builder.form");
+  const tOrders = useTranslations("Orders");
   const wait = (props.node.config as { reply_wait_minutes?: number }).reply_wait_minutes;
   return (
     <>
       <NodeTypeForm {...props} />
+      {SENDING_TYPES.has(props.node.node_type) && (
+        <label className="block text-xs text-muted-foreground">
+          {t("orderStageLabel")}
+          <select
+            className="mt-1 w-full rounded-lg border border-border bg-muted px-2 py-1.5 text-xs text-foreground"
+            value={(props.node.config as { order_stage?: string }).order_stage ?? ""}
+            onChange={(e) => props.onUpdateConfig({ order_stage: e.target.value || undefined })}
+          >
+            <option value="">{t("orderStageAuto")}</option>
+            {FLOW_ORDER_STAGES.map((stage) => (
+              <option key={stage} value={stage}>
+                {tOrders(`stages.${stage}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {SUSPENDING_TYPES.has(props.node.node_type) && (
         <div>
           <label className="mb-1 block text-xs text-muted-foreground">

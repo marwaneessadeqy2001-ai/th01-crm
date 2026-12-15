@@ -293,7 +293,7 @@ function ResourcesProvider({ children }: { children: ReactNode }) {
             .eq("status", "APPROVED")
             .order("name"),
           supabase.from("custom_fields").select("*").order("field_name"),
-          supabase.from("pipelines").select("id, name").order("name"),
+          supabase.from("pipelines").select("id, name").eq("is_orders", false).order("name"),
           supabase
             .from("pipeline_stages")
             .select("id, name, pipeline_id, position")

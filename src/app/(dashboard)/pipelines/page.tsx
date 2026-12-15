@@ -80,6 +80,8 @@ export default function PipelinesPage() {
     const { data, error } = await supabase
       .from("pipelines")
       .select("*")
+      // Orders have their own board; their stages are not edited here.
+      .eq("is_orders", false)
       .order("created_at");
     if (error) {
       console.error("Failed to load pipelines:", error.message);

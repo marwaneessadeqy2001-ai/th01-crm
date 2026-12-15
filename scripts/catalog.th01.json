@@ -14,7 +14,17 @@
       "price": 99,
       "kind": "ready_made",
       "flow": "MIHANI 99 (Garean import)",
-      "paymentNodes": { "n7": "cih", "n8": "attijari", "n10": "autre_bank", "n11": "cashplus", "n12": "bmce" }
+      "paymentNodes": {
+        "n7": "cih",
+        "n8": "attijari",
+        "n10": "autre_bank",
+        "n11": "cashplus",
+        "n12": "bmce"
+      },
+      "orderStages": {
+        "n17_doc": "preview_sent",
+        "n6": "purchase_intent"
+      }
     },
     {
       "code": "eps_primaire",
@@ -22,7 +32,17 @@
       "price": 70,
       "kind": "personalized",
       "flow": "EPS PRIMAIRE 70 (Garean import)",
-      "paymentNodes": { "n7": "cih", "n8": "attijari", "n10": "autre_bank", "n11": "cashplus", "n12": "bmce" }
+      "paymentNodes": {
+        "n7": "cih",
+        "n8": "attijari",
+        "n10": "autre_bank",
+        "n11": "cashplus",
+        "n12": "bmce"
+      },
+      "orderStages": {
+        "n17_doc": "preview_sent",
+        "n6": "purchase_intent"
+      }
     }
   ]
 }

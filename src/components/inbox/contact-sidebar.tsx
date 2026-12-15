@@ -35,6 +35,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { getDateLocale } from "@/i18n/date-locale";
 import { contactHandle } from "@/lib/whatsapp/wa-identity";
 import { addContactTag, deleteContactTag } from "@/lib/contacts/tag-api";
+import { ContactOrders } from "@/components/commerce/contact-orders";
 
 interface ContactSidebarProps {
   contact: Contact | null;
@@ -311,6 +312,15 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
           {/* Divider */}
           <div className="my-4 border-t border-border" />
 
+          <ContactOrders
+            contactId={contact.id}
+            orders={deals.filter((d) => d.product_id)}
+            onChanged={fetchContactData}
+          />
+
+          {/* Divider */}
+          <div className="my-4 border-t border-border" />
+
           {/* Active Deals */}
           <div>
             <div className="flex items-center gap-2 px-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">
@@ -318,10 +328,10 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
               {tSidebar("deals")}
             </div>
             <div className="mt-2 space-y-2">
-              {deals.length === 0 ? (
+              {deals.every((d) => d.product_id) ? (
                 <p className="px-1 text-xs text-muted-foreground">{tSidebar("noDeals")}</p>
               ) : (
-                deals.map((deal) => (
+                deals.filter((d) => !d.product_id).map((deal) => (
                   <div
                     key={deal.id}
                     className="rounded-lg bg-muted px-3 py-2"
