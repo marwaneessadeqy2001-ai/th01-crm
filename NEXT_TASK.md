@@ -1,6 +1,17 @@
 # Next task — after the imported-flows development milestone
 
-_Updated 2026-12-14. **Deployed:** VPS release `fc986d0`, production database at migration 072. The imported-flows milestone (migrations 073–074) is in the repository but **not deployed**. Details: `PROJECT_STATUS.md`._
+_Updated 2026-12-15. **Deployed:** VPS release `fc986d0`, production database at migration 072. Migrations 073–078 are in the repository but **not deployed**. Details: `PROJECT_STATUS.md`._
+
+## Phase 5.3 (smart follow-ups) — database layer on dev, runner not started
+Details and results: `PROJECT_STATUS.md` → "Phase 5.3". Migration `078` is applied to **dev only**; checks: `scripts/followups-dev/README.md`. Next, in order:
+1. Status webhook passes Meta pricing fields (tests).
+2. Runner in the automations cron (`followup_settle` → `claim_due` → `begin_send` → send via the existing guard → `record_result`), fake-Meta E2E on dev.
+3. Daily `pricing_analytics` reconciliation (`quota_apply_reconciliation`); until then shared-number follow-ups stay blocked as "quota uncertain".
+4. "Order stage" automation step and `user_preferences` opt-out webhook.
+5. UI (settings, rules, order tab, tasks, log).
+6. Owner-approved handset test (free in-window path only). Production later: apply 073 to 078 before the code, deploy with the kill switch ON.
+
+Rules unchanged: no paid templates, no automatic send after last customer message + 23 h, max 2 per order, never resend an uncertain outcome. Production, VPS, Garean and the kill switch (ON) are untouched.
 
 ## Phase 5.2 (orders) — built on dev, awaiting review
 Details: `PROJECT_STATUS.md`. Next:
@@ -11,7 +22,7 @@ Details: `PROJECT_STATUS.md`. Next:
 Details: `PROJECT_STATUS.md`. Next:
 1. Handset check on dev: each payment message shows its account digits in the right order.
 2. Phase 5.2 (orders) after approval.
-3. Later, production, each step approved: apply `073` to `077` **before** the code, deploy with the kill switch ON, create the commercial workspace's catalog, import the flows as drafts.
+3. Later, production, each step approved: apply `073` to `078` **before** the code, deploy with the kill switch ON, create the commercial workspace's catalog, import the flows as drafts.
 
 **Warning:** the Supabase CLI in this repo is linked to **production**. For dev use `npx supabase db push --db-url <dev>`, never a plain `db push`.
 
@@ -22,7 +33,7 @@ Details: `PROJECT_STATUS.md`. Next:
 | Prod Supabase | Migrations 001–072; test number `live`, not Coexistence, bot pause 720 min |
 | VPS (`crm.th01taalim.online`) | `current` → `releases/fc986d0`; previous `7cd04f8`, `f6b3c5e`, `40d629d` kept |
 | **Global kill switch** | **ON** (restored 2026-12-14 17:52 UTC after the live test). `WHATSAPP_OUTBOUND_ALLOWED_RECIPIENTS` = owner test number (kept as second layer). |
-| Dev Supabase (`th01-crm-dev`) | Migrations 001–074, test number, used by the local `.env.local` |
+| Dev Supabase (`th01-crm-dev`) | Migrations 001–078, test number, used by the local `.env.local` |
 | Backup before the deploy | `/var/backups/th01-crm/daily/th01-crm-2026-12-14-16-32.tar.gz` + PC copy in `%USERPROFILE%\th01-crm-backups\` |
 | Commercial WABA | **Connected receive-only since 2026-12-14 17:10 UTC**: our app subscribed alongside Garean, separate workspace, shadow mode, media copying off, kill switch ON. Inbound + phone echoes verified. |
 | Garean | Untouched, still subscribed |

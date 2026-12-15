@@ -1,6 +1,6 @@
 # TH01 CRM — Project Status
 
-_Last updated: 2026-12-14 (development milestone: imported sales flows). Stable checkpoint: tag `v0.1-stable` (commit `f771d79`) on branch `th01/setup-fixes`; **deployed release `fc986d0`**. Production database at migration 072; development at 074._
+_Last updated: 2026-12-14 (development milestone: imported sales flows). Stable checkpoint: tag `v0.1-stable` (commit `f771d79`) on branch `th01/setup-fixes`; **deployed release `fc986d0`**. Production database at migration 072; development at 078._
 
 TH01 CRM is an internal WhatsApp CRM for TH01 Taalim, a fork of [WACRM](https://github.com/ArnasDon/wacrm) (MIT licence, kept).
 Goal: replace Garean (300 MAD/month) with 0 MAD setup and ≤ 50 MAD/month hosting.
@@ -15,6 +15,44 @@ Goal: replace Garean (300 MAD/month) with 0 MAD setup and ≤ 50 MAD/month hosti
 - Do not modify global Git config. Repo-local identity: `TH01 Taalim` + GitHub noreply email.
 
 ---
+
+## Phase 5.3: smart follow-ups (database layer done on DEV; checkpoint 2026-12-15)
+
+**State:** migration `078_smart_followups.sql` is applied to **dev only** (dev at 078, production still at 072, nothing deployed). The runner, webhook change and UI are **not written**. Follow-ups are off for every account and the three example rules are inactive.
+
+### Completed
+- **Tables:** `followup_settings`, `followup_rules`, `followup_jobs`, `followup_events` (append-only history), `followup_tasks` (manual follow-up), `contact_followup_optouts`, `messaging_quota` (per phone number and month), `messaging_usage_snapshots` (Meta `pricing_analytics` reconciliation), `ctwa_windows` (Click-to-WhatsApp free entry point), `agent_action_registry`. New nullable columns on `messages` (`delivered_at/read_at/failed_at`, `pricing_type/category/subtype/model`, `quota_counted_at`) and `pending_message_statuses` (pricing). View `message_delivery_outcomes`.
+- **Policy enforced by the database:** window cutoff cannot exceed 23 h; max 2 follow-ups per order by default; delays 1 min to 23 h; free-form text only (a template action cannot be stored, `spend_policy` can only be `free_only`); at most one message per follow-up; example rules cannot be activated until edited.
+- **Arming:** trigger on `order_events`, so it runs inside the `order_write()` transaction under the same lock. Idempotent per (order, rule, arming event); one live job per (order, rule).
+- **Cancel / re-evaluate:** customer reply, stage change, candidate receipt, proof/paid/cancelled/delivered, human takeover (any code path, via `bot_paused_until`), opt-out, rule or follow-ups switched off. Optional re-arm after a reply per rule.
+- **Send protocol (functions for the future runner):** `followup_claim_due` (re-checks every condition, reserves quota), `followup_begin_send` (last check, marks the attempt), `followup_record_result` (accepted / blocked / rejected / unknown), `followup_settle` (housekeeping). An attempted send whose outcome is unknown becomes `unknown_outcome` and is **never resent**; staff resolve it.
+- **Cost:** classes free / free_entry_point / uncertain / billable / impossible. Free tier counted per phone number (all origins, flows included) from delivered `free_tier` statuses; reserved atomically; blocked when Meta's reported usage is unknown or old (default) or when the margin would be crossed. Only a Meta-confirmed free-entry-point window skips the quota.
+- **Opt-out:** exact keyword (configurable; a sentence containing "stop" does not count), Meta errors 131050 and 130403. Only a person can clear it. 131049 is recorded, not retried, and is not an opt-out.
+- **Shared actions:** registry with separate roles `human_agent`, `sales_ai`, `admin_ai`, `system`; implemented: cancel, schedule, create task, opt-out, draft an inactive rule. Activating rules, changing settings, clearing opt-outs and confirming payment are human-only.
+- **Existing behaviour unchanged:** no existing function was redefined and no trigger removed (compared by hash); only new triggers on `order_events`, `messages`, `conversations`, `contacts`.
+
+### Verified (dev)
+- Dry run: apply inside one transaction + **84 checks**, then ROLLBACK, passed before applying and again after (`scripts/followups-dev/dry-run-078.mjs`). Covers arming, dedupe, claim/begin/record, unknown outcome, delivery and pricing, quota, all cancel triggers, window and cap, reconciliation, free entry point, opt-out, AI permissions, and that signed-in users cannot write jobs/events/quota or call server-only functions (7 of 7 refused).
+- Concurrency: 12 separate connections reserving against a limit of 5 granted exactly 5 (`concurrency-078.mjs`, throwaway row removed).
+- Inbound insert time with the new trigger: no measurable change (about 65 ms before and after, dominated by network from this PC).
+- Not re-run after this checkpoint: the unit suite (no application code changed).
+
+### Limitations
+- **No application code yet:** nothing sends follow-ups. Pricing columns stay empty until the status handler passes them. `pricing_analytics` is never fetched, so for a number shared with Garean every follow-up is blocked as "quota uncertain" (default `quota_requires_reconciliation`).
+- Meta's `pricing_analytics` does not state whether other providers' messages are included, and Garean sharing the number's free tier is an inference. The free entry point window start and end are not exposed by Meta (only up to 7 days and the `free_entry_point` status).
+- Quota month uses the UTC month by default (setting); Meta's rule not confirmed. Free tier assumed 1000 per number per month (editable per row).
+- Tested on one connection except the quota concurrency check. Concurrent claim of the same job, and staff functions with a real signed-in session, were not exercised.
+- The arming and inbound triggers swallow their own errors so an order or a customer message is never lost; a bug there would only log a warning and skip arming.
+- One in-flight race remains: a reply arriving during the HTTP request to Meta.
+- Morocco rates were not read; MAD is not a billing currency. Paid templates are out of scope.
+
+### Next implementation tasks (in order, each reviewed before the next)
+1. **Status webhook:** pass `pricing.type/category/subtype/model` and the phone number in the status update patch and in the parked-status path (`message-status-sync.ts`, `webhook/route.ts`), plus unit tests. This also feeds the free-tier counter for flows.
+2. **Runner:** one extra pass in the automations cron: `followup_settle`, `followup_claim_due`, then per job `followup_begin_send` → send through the existing engine and outbound guard (origin `automation`) → `followup_record_result`. Timeout or crash after `begin_send` records `unknown`. Fake-Meta E2E on dev.
+3. **`pricing_analytics` reconciliation job** (daily, `whatsapp_business_management`, `FREE_CUSTOMER_SERVICE`/`SERVICE` volume) calling `quota_apply_reconciliation`.
+4. **Automation step "Order stage"** that calls `order_write` (bots stay capped at `proof_received`); `user_preferences` webhook (`stop`) calling `followup_opt_out_set`.
+5. **UI:** Settings → Follow-ups, rule editor (clears the example flag on save), order dialog "Follow-ups" tab, manual task list, log and delivery view. Screens at 1280/375/320.
+6. Handset test on the Meta test number (owner approval, free in-window path only), then production only after owner approval: apply 073 to 078 before the code, deploy with the kill switch ON.
 
 ## Phase 5.2: order management (development only, not deployed)
 
