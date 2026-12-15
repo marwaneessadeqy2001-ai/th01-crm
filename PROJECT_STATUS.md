@@ -46,8 +46,15 @@ Goal: replace Garean (300 MAD/month) with 0 MAD setup and ≤ 50 MAD/month hosti
 - One in-flight race remains: a reply arriving during the HTTP request to Meta.
 - Morocco rates were not read; MAD is not a billing currency. Paid templates are out of scope.
 
+### T-003 result (2026-12-15, application code only, dev checks unit-level)
+- `message-status-sync.ts`: `parseMessagePricing` reads Meta's `pricing` (`type`, `category`, `subtype`, `pricing_model`) defensively (strings only, trimmed, max 64 chars, else null). Pricing is written in the same UPDATE as the status (so the 078 trigger sees it when it counts a free-tier delivery) and is parked with early statuses. Only non-null fields are written, so a status without pricing never overwrites stored values and never references the new columns (still works on a database without 078). Parked statuses are read with `select('*')` for the same reason.
+- The phone number is **not** passed: `messages` has no such column; the 078 trigger resolves it from the account's WhatsApp config. Deviation from the original wording of this step.
+- `webhook/route.ts` parses `status.pricing` and hands it to `applyMessageStatus`; broadcast mirror unchanged.
+- Limitation: pricing arriving on a status that cannot advance the row (e.g. `sent` after `delivered`) is not stored.
+- Tests: 12 new unit tests (parser, patch, parking, folding, route hand-off). Full suite 2158 passed, 1 failed; typecheck passes. The failure (`redeem-invitation-migration.test.ts`) and one lint error (`custom-worker.ts`) are **not from T-003**: both fail on the baseline; the first is because migration 078 added 9 account-scoped tables the `redeem_invitation` check does not cover (tracked as T-014).
+
 ### Next implementation tasks (in order, each reviewed before the next)
-1. **Status webhook:** pass `pricing.type/category/subtype/model` and the phone number in the status update patch and in the parked-status path (`message-status-sync.ts`, `webhook/route.ts`), plus unit tests. This also feeds the free-tier counter for flows.
+1. **Status webhook (implemented 2026-12-15, T-003, in independent review; not deployed):** pass `pricing.type/category/subtype/model` and the phone number in the status update patch and in the parked-status path (`message-status-sync.ts`, `webhook/route.ts`), plus unit tests. This also feeds the free-tier counter for flows.
 2. **Runner:** one extra pass in the automations cron: `followup_settle`, `followup_claim_due`, then per job `followup_begin_send` → send through the existing engine and outbound guard (origin `automation`) → `followup_record_result`. Timeout or crash after `begin_send` records `unknown`. Fake-Meta E2E on dev.
 3. **`pricing_analytics` reconciliation job** (daily, `whatsapp_business_management`, `FREE_CUSTOMER_SERVICE`/`SERVICE` volume) calling `quota_apply_reconciliation`.
 4. **Automation step "Order stage"** that calls `order_write` (bots stay capped at `proof_received`); `user_preferences` webhook (`stop`) calling `followup_opt_out_set`.

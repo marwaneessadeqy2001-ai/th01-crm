@@ -128,8 +128,8 @@
       "title": "Phase 5.3: status webhook passes Meta pricing fields",
       "description": "Pass pricing.type/category/subtype/model and phone number in the status update patch and the parked-status path so pricing columns and the free-tier counter fill.",
       "priority": "high",
-      "status": "pending",
-      "assigned_agent": null,
+      "status": "review",
+      "assigned_agent": "claude-code",
       "suggested_agent": "claude-code",
       "depends_on": [
         "T-000"
@@ -141,9 +141,13 @@
         "No production or deploy action"
       ],
       "allowed_scope": [
-        "message-status-sync.ts",
-        "webhook/route.ts",
-        "related unit tests"
+        "src/lib/whatsapp/message-status-sync.ts",
+        "src/lib/whatsapp/message-status-sync.test.ts",
+        "src/app/api/whatsapp/webhook/route.ts",
+        "src/app/api/whatsapp/webhook/route.test.ts",
+        "src/app/api/whatsapp/webhook/account-scope.test.ts (mock only)",
+        "NEXT_TASK.md and PROJECT_STATUS.md status lines",
+        ".agents/**"
       ],
       "related_commits": [],
       "required_tests": [
@@ -151,9 +155,21 @@
         "npm run lint",
         "npm test"
       ],
-      "review_status": "not_started",
-      "owner_approval_required": true,
-      "order": 3
+      "review_status": "pending_independent_qa",
+      "owner_approval_required": false,
+      "order": 3,
+      "owner_approved": "2026-12-15 (Q-001)",
+      "results": {
+        "typecheck": "pass",
+        "unit_tests": "2158 passed, 1 failed (pre-existing, T-014)",
+        "lint": "0 errors in changed files; repo has 1 pre-existing error in custom-worker.ts",
+        "not_tested": [
+          "dev database / real Meta payload",
+          "handset",
+          "deployment"
+        ],
+        "note": "Phone number not passed: no messages column; 078 trigger resolves it from whatsapp_config."
+      }
     },
     {
       "id": "T-004",
@@ -448,6 +464,32 @@
       "review_status": "not_started",
       "owner_approval_required": true,
       "order": 13
+    },
+    {
+      "id": "T-014",
+      "title": "redeem_invitation check does not cover migration 078 tables",
+      "description": "redeem-invitation-migration.test.ts fails on the baseline: 9 account-scoped tables added by migration 078 are not checked before the old account is deleted. Found during T-003 testing. Not fixed.",
+      "priority": "medium",
+      "status": "pending",
+      "assigned_agent": null,
+      "suggested_agent": "claude-code",
+      "depends_on": [],
+      "acceptance_criteria": [
+        "Failing test passes",
+        "Fix delivered as a new migration only after owner approval; production untouched until deploy approval"
+      ],
+      "allowed_scope": [
+        "supabase/migrations (new file)",
+        "related test"
+      ],
+      "related_commits": [],
+      "required_tests": [
+        "npm test",
+        "dry run on dev DB"
+      ],
+      "review_status": "not_started",
+      "owner_approval_required": true,
+      "order": 14
     }
   ]
 }

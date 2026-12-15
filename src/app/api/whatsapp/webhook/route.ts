@@ -39,7 +39,7 @@ import {
   handleTemplateWebhookChange,
   isTemplateWebhookField,
 } from '@/lib/whatsapp/template-webhook'
-import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
+import { applyMessageStatus, parseMessagePricing } from '@/lib/whatsapp/message-status-sync'
 import {
   isCoexistenceField,
   parseMessageEchoes,
@@ -168,6 +168,8 @@ interface WhatsAppWebhookEntry {
          * explanation. See #535.
          */
         errors?: MetaError[]
+        /** Meta's per-message pricing (type, category, subtype, pricing_model). */
+        pricing?: unknown
       }>
     }
     field: string
@@ -474,6 +476,7 @@ async function handleStatusUpdate(
     timestamp: string
     recipient_id: string
     errors?: MetaError[]
+    pricing?: unknown
   },
   accountId: string | null
 ) {
@@ -506,6 +509,7 @@ async function handleStatusUpdate(
     status: status.status,
     failure,
     statusAt: metaTimestampToIso(status.timestamp),
+    pricing: parseMessagePricing(status.pricing),
   })
 
   // Webhook fan-out for this status change happens at the END of this

@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   applyMessageStatus,
   applyPendingMessageStatuses,
+  parseMessagePricing,
   type IncomingMessageStatus,
 } from './message-status-sync'
 
@@ -194,5 +195,85 @@ describe('applyPendingMessageStatuses', () => {
     await applyPendingMessageStatuses(fakeDb(tables), 'acc-1', 'wamid.1')
     expect(tables.messages[0].status).toBe('sent')
     expect(tables.pending_message_statuses).toHaveLength(1)
+  })
+})
+
+describe('parseMessagePricing', () => {
+  it('reads type, category, subtype and pricing_model', () => {
+    expect(
+      parseMessagePricing({ billable: false, pricing_model: 'PMP', type: 'free_customer_service', category: 'service', subtype: 'free_tier' }),
+    ).toEqual({ type: 'free_customer_service', category: 'service', subtype: 'free_tier', model: 'PMP' })
+  })
+
+  it('keeps a partial object with the missing fields null', () => {
+    expect(parseMessagePricing({ category: 'service' })).toEqual({ type: null, category: 'service', subtype: null, model: null })
+  })
+
+  it('returns null for absent, non-object, empty or malformed pricing', () => {
+    for (const bad of [undefined, null, 'x', 5, [], {}, { type: 7, category: '  ', subtype: {}, pricing_model: 'x'.repeat(65) }]) {
+      expect(parseMessagePricing(bad)).toBeNull()
+    }
+  })
+})
+
+describe('pricing on status updates', () => {
+  const pricing = { type: 'free_customer_service', category: 'service', subtype: 'free_tier', model: 'PMP' }
+
+  it('stores pricing on the message in the same update as the status', async () => {
+    const tables = { messages: [message()] }
+    await applyMessageStatus(fakeDb(tables), 'acc-1', status({ pricing }))
+    expect(tables.messages[0]).toMatchObject({
+      status: 'delivered',
+      pricing_type: 'free_customer_service',
+      pricing_category: 'service',
+      pricing_subtype: 'free_tier',
+      pricing_model: 'PMP',
+    })
+  })
+
+  it('a status without pricing leaves stored pricing and adds no pricing columns', async () => {
+    const tables = { messages: [message({ pricing_subtype: 'free_tier' })] }
+    await applyMessageStatus(fakeDb(tables), 'acc-1', status({ status: 'read' }))
+    expect(tables.messages[0]).toMatchObject({ status: 'read', pricing_subtype: 'free_tier' })
+    expect(tables.messages[0]).not.toHaveProperty('pricing_type')
+  })
+
+  it('does not store pricing from a status that cannot advance the row', async () => {
+    const tables = { messages: [message({ status: 'read' })] }
+    await applyMessageStatus(fakeDb(tables), 'acc-1', status({ pricing }))
+    expect(tables.messages[0]).not.toHaveProperty('pricing_type')
+  })
+
+  it('parks pricing with an early status, and omits pricing keys when there is none', async () => {
+    const tables: Record<string, Row[]> = {}
+    await applyMessageStatus(fakeDb(tables), 'acc-1', status({ pricing }))
+    await applyMessageStatus(fakeDb(tables), 'acc-1', status({ wamid: 'wamid.2', status: 'sent' }))
+    expect(tables.pending_message_statuses[0]).toMatchObject({ wamid: 'wamid.1', pricing_subtype: 'free_tier', pricing_model: 'PMP' })
+    expect(tables.pending_message_statuses[1]).not.toHaveProperty('pricing_type')
+  })
+
+  it('applies parked pricing when the row appears, preferring the applied status', async () => {
+    const tables: Record<string, Row[]> = {
+      messages: [message()],
+      pending_message_statuses: [
+        { account_id: 'acc-1', wamid: 'wamid.1', status: 'sent', pricing_type: 'regular', pricing_category: 'utility' },
+        { account_id: 'acc-1', wamid: 'wamid.1', status: 'delivered', pricing_type: 'free_customer_service', pricing_subtype: 'free_tier' },
+      ],
+    }
+    await applyPendingMessageStatuses(fakeDb(tables), 'acc-1', 'wamid.1')
+    expect(tables.messages[0]).toMatchObject({ status: 'delivered', pricing_type: 'free_customer_service', pricing_subtype: 'free_tier' })
+    expect(tables.messages[0]).not.toHaveProperty('pricing_category')
+  })
+
+  it('falls back to parked pricing from another status when the applied one has none', async () => {
+    const tables: Record<string, Row[]> = {
+      messages: [message()],
+      pending_message_statuses: [
+        { account_id: 'acc-1', wamid: 'wamid.1', status: 'sent', pricing_type: 'free_customer_service' },
+        { account_id: 'acc-1', wamid: 'wamid.1', status: 'delivered', error_code: null },
+      ],
+    }
+    await applyPendingMessageStatuses(fakeDb(tables), 'acc-1', 'wamid.1')
+    expect(tables.messages[0]).toMatchObject({ status: 'delivered', pricing_type: 'free_customer_service' })
   })
 })

@@ -46,3 +46,6 @@ Evidence reported by the reviewer:
 Not verified / not run: write access and push (unverified); application tests (not run).
 Unresolved defects: none reported.
 Status changes applied per protocol: T-000 `review` -> `done`; T-001 `pending` -> `done` with scope limited to read-only access. T-002, T-003 and Q-004 unchanged.
+
+### QA-002 — T-003 status webhook pricing — pending independent review
+Implementer self-checks are in `HANDOFF.md`; no independent verdict yet. Reviewer should check, read-only: the diff of the T-003 commit, the 12 new tests, that no pricing column is referenced when Meta sends no pricing, and the T-014 finding.

@@ -302,7 +302,8 @@ vi.mock('@/lib/ai/auto-reply', () => ({
 vi.mock('@/lib/webhooks/deliver', () => ({
   dispatchWebhookEvent: h.dispatchWebhookEvent,
 }))
-vi.mock('@/lib/whatsapp/message-status-sync', () => ({
+vi.mock('@/lib/whatsapp/message-status-sync', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/whatsapp/message-status-sync')>()),
   applyMessageStatus: h.applyMessageStatus,
 }))
 
@@ -1220,7 +1221,41 @@ describe('status webhook: failed statuses keep Meta\'s reason (#535)', () => {
         details: FAILED_STATUS.errors[0].error_data.details,
       },
       statusAt: new Date(1700000100 * 1000).toISOString(),
+      pricing: null,
     })
+  })
+
+  it('hands Meta pricing (type, category, subtype, pricing_model) to the status sync (T-003)', async () => {
+    await runStatusWebhook({
+      id: 'wamid.OUT2',
+      status: 'delivered',
+      timestamp: '1700000200',
+      recipient_id: '15551230000',
+      pricing: {
+        billable: false,
+        pricing_model: 'PMP',
+        type: 'free_customer_service',
+        category: 'service',
+        subtype: 'free_tier',
+      },
+    })
+    expect(h.applyMessageStatus).toHaveBeenCalledTimes(1)
+    expect(h.applyMessageStatus.mock.calls[0][2]).toMatchObject({
+      wamid: 'wamid.OUT2',
+      status: 'delivered',
+      pricing: { type: 'free_customer_service', category: 'service', subtype: 'free_tier', model: 'PMP' },
+    })
+  })
+
+  it('passes null pricing when Meta sends a malformed pricing value (T-003)', async () => {
+    await runStatusWebhook({
+      id: 'wamid.OUT3',
+      status: 'sent',
+      timestamp: '1700000300',
+      recipient_id: '15551230000',
+      pricing: 'free',
+    })
+    expect(h.applyMessageStatus.mock.calls[0][2]).toMatchObject({ pricing: null })
   })
 
   it('logs one warning line carrying the wamid, code and title', async () => {
