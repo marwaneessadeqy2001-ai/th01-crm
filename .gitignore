@@ -57,3 +57,5 @@ graphify-out/
 
 # Local/private agent context (never commit)
 .agents/local/
+.dev.vars
+.dev.vars.*

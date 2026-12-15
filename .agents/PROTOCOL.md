@@ -8,9 +8,22 @@ Uses only existing subscriptions, local files and Git. No servers, APIs, MCP ser
 | Marwane | Product Owner, final decisions, approvals, production access | yes |
 | Claude Code | Development, implementation, tests | yes, when it holds the claim |
 | Codex | Development, code review, task continuation | yes, when it holds the claim |
-| ChatGPT Work | Planning, strategy, independent QA | read-only unless the owner says otherwise; writes QA findings only to `QA_REPORT.md` / proposals to `DECISIONS.md` |
+| ChatGPT Work | Planning, strategy, independent QA | **no** (read-only reviewer by default; write access is owner decision Q-004, pending) |
 
-Access of ChatGPT Work and Codex to this repository is **unverified** until tasks T-001 / T-002 pass from their own environments.
+Access status (see T-001 / T-002 evidence in `TASK_QUEUE.json` and `QA_REPORT.md`): ChatGPT Work has verified local read, Git inspection and source inspection; write access and push are **unverified**; test execution was blocked by its strict read-only mode. Codex access is unverified.
+
+## Read-only reviewer workflow (no repository edits needed)
+A reviewer who may not edit files (e.g. ChatGPT Work under Q-004) works like this:
+1. Verify branch, HEAD and working tree; record them in the report. Read the entry files; never edit, stage, commit, or run commands that write (installs, tests that write caches) if its mode forbids it.
+2. Deliver the review as a message to the owner using the QA entry template in `QA_REPORT.md`: commit reviewed, verdict, exact evidence, not-tested items, defects.
+3. The owner, or the currently active editing agent on the owner's instruction, transcribes the report verbatim into `QA_REPORT.md` and applies any status change (`review` -> `changes_required` / `done`) in `TASK_QUEUE.json`. The reviewer's verdict decides the status; the transcriber adds nothing and marks the entry "transcribed by <agent>".
+4. A reviewer never claims to have run tests it could not run; "blocked by mode" is recorded as not tested.
+
+## Bootstrap exception
+T-001 and T-002 (access verification) have no dependencies so that a reviewer can be onboarded before T-000 is `done`. T-000 can only become `done` through a reviewer, so no other task may require reviewer onboarding as a precondition of T-000.
+
+## Task ordering
+`TASK_QUEUE.json` task order and `depends_on` chain follow `NEXT_TASK.md` (Phase 5.3 steps 1-6 = T-003 to T-008). Intentional exceptions: T-001/T-002 (bootstrap, listed first), T-000 (setup), T-013 (imported-flows items from an earlier `NEXT_TASK.md` section), T-009 to T-012 (later phases, from the owner's milestone list).
 
 ## Source-of-truth map (no duplicates)
 - Project state: `PROJECT_STATUS.md` (root, canonical). Next steps: `NEXT_TASK.md` (root, canonical).

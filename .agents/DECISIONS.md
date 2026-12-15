@@ -13,10 +13,12 @@ Approved items cite their source; the detailed history lives in `PROJECT_STATUS.
 | D-006 | Multi-agent pilot: one editing agent at a time; independent QA before `done`; repo stays public so private context stays in gitignored files. | Owner request 2026-12-15 |
 | D-007 | `PROJECT_STATUS.md` and `NEXT_TASK.md` stay the canonical state; `.agents/` only coordinates. | Owner request 2026-12-15 |
 
+| D-008 | Task chain follows NEXT_TASK.md order (T-003 to T-008 strictly sequential in the pilot); T-001/T-002 are dependency-free bootstrap tasks; T-013 and T-009 to T-012 are documented exceptions. | QA-000 finding 5 |
+
 ## Awaiting owner approval
 | ID | Question |
 |---|---|
 | Q-001 | Start the Phase 5.3 status-webhook task (T-003) once the coordination commit is reviewed? |
 | Q-002 | Production release of migrations 073–078 and the imported flows (separate approvals; activation is another). |
 | Q-003 | Phase 5.4–5.6 scope and the private AI spec: provide it to which agents, and how (local file, not Git). |
-| Q-004 | Whether ChatGPT Work may write to the repository or stays read-only reviewer. |
+| Q-004 | **Pending owner decision.** Whether ChatGPT Work may write to the repository or stays a read-only reviewer. Until decided: read-only; use the reviewer workflow in `PROTOCOL.md`. |
