@@ -10,6 +10,8 @@ import {
 import type { AutomationContext } from '@/lib/automations/engine'
 import { productionDeps } from '@/lib/followups/deps'
 import { runFollowups } from '@/lib/followups/runner'
+import { runReconciliation } from '@/lib/followups/reconcile'
+import { reconcileDeps, reconcileEnabled } from '@/lib/followups/reconcile-deps'
 
 /**
  * Drain due `automation_pending_executions` rows. Meant to be hit
@@ -49,6 +51,12 @@ export async function GET(request: Request) {
     error: err instanceof Error ? err.message : String(err),
   }))
 
+  // T-005: read-only pricing_analytics reconciliation. Off unless FOLLOWUP_RECONCILE_ENABLED=true; a
+  // failure leaves quota uncertain (fail closed) and never stops the drain below.
+  const reconciliation = reconcileEnabled()
+    ? await (async () => runReconciliation(reconcileDeps()))().catch(() => ({ error: 'reconciliation failed' }))
+    : undefined
+
   const admin = supabaseAdmin()
   const { data: due, error } = await admin
     .from('automation_pending_executions')
@@ -59,7 +67,7 @@ export async function GET(request: Request) {
     .limit(50)
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  if (!due || due.length === 0) return NextResponse.json({ processed: 0, expired, requeued, followups })
+  if (!due || due.length === 0) return NextResponse.json({ processed: 0, expired, requeued, followups, reconciliation })
 
   let processed = 0
   for (const row of due) {
@@ -83,5 +91,5 @@ export async function GET(request: Request) {
     processed++
   }
 
-  return NextResponse.json({ processed, expired, requeued, followups })
+  return NextResponse.json({ processed, expired, requeued, followups, reconciliation })
 }

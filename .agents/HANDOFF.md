@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated: 2026-12-17 by Claude Code (T-004 done after QA-010 PASS; T-005 NOT started: blocked on an owner decision about a pricing-model discrepancy, see below).
+Last updated: 2026-12-17 by Claude Code (T-005 implemented with mocked tests; in review).
 
 ## Git state at handoff
 - Branch `th01/setup-fixes`. Application baseline `b8aea83`. Reviewed coordination commits: `0be992f` (setup) and `81641c9ead4fe8559a48810ffc15f6e8d6b0b90e` (QA-000 correction, independently reviewed in QA-001). A later commit records QA-001; run `git log --oneline -4` for its hash (a file cannot contain its own commit hash).
@@ -42,5 +42,5 @@ Recorded in the final commit report: JSON validity, task-dependency consistency,
 ## Blockers
 None for T-003. ChatGPT Work: read-only access verified (QA-001), write/push unverified, application tests not run by it. Codex access unverified (T-002).
 
-## T-005 pre-coding finding (owner decision needed, nothing coded)
-Meta's current docs conflict with the pricing model baked into 078 (`quota_apply_reconciliation` counts only pricing_type FREE_CUSTOMER_SERVICE + category SERVICE as free-tier usage; `free_limit` default 1000). Per the docs, free customer-service messaging ended 2026-10-01: service messages are now billed per message above a shared free tier of 1000 delivered service messages per phone number per month, and utility messages in an open window became `regular`. Open points: which pricing_type Meta reports for the free-tier service messages (unverified), and permissions (not found). Awaiting owner decision before any code.
+## T-005 (in review)
+Owner confirmed (from Meta's pricing page) free tier = free_customer_service/service/free_tier, regular after exhaustion; no migration 080. Implemented `reconcile.ts`, `reconcile-deps.ts`, cron pass gated by `FOLLOWUP_RECONCILE_ENABLED`, 44 unit tests, all mocked. Next action: independent review of T-005 (record as QA-011); then owner decides the read-only live verification listed in PROJECT_STATUS.md and a dev check of the RPC. Do not start T-006.

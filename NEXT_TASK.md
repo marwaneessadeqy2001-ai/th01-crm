@@ -194,3 +194,5 @@ No `/register`, deregistration, migration, routing change or Garean change happe
 - No retention job for `outbound_audit`.
 - Backups are on the VPS + one manual PC copy; no automatic off-site copy.
 - Upstream lint warnings (unused imports) untouched.
+
+- T-005 (pricing analytics reconciliation): code and mocked tests written; in independent review. Live verification items are listed in PROJECT_STATUS.md. Do not start T-006 before QA.

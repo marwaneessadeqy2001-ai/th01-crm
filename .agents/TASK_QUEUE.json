@@ -307,8 +307,8 @@
       "title": "Meta pricing analytics reconciliation",
       "description": "Daily pricing_analytics job (whatsapp_business_management, FREE_CUSTOMER_SERVICE/SERVICE volume) calling quota_apply_reconciliation so shared-number follow-ups are not stuck at quota uncertain.",
       "priority": "medium",
-      "status": "pending",
-      "assigned_agent": null,
+      "status": "review",
+      "assigned_agent": "claude-code",
       "suggested_agent": "claude-code",
       "depends_on": [
         "T-004"
@@ -322,16 +322,24 @@
         "reconciliation job module",
         "tests"
       ],
-      "related_commits": [],
+      "related_commits": [
+        "(this checkpoint)"
+      ],
       "required_tests": [
         "typecheck",
         "lint",
         "test",
         "dev DB check"
       ],
-      "review_status": "not_started",
+      "review_status": "awaiting_independent_qa",
       "owner_approval_required": true,
-      "order": 5
+      "order": 5,
+      "results": {
+        "unit_tests": "44 mocked tests (reconcile.test.ts); typecheck and lint clean",
+        "not_run": "dev DB check of quota_apply_reconciliation; any live Meta call (both need owner approval)",
+        "live_verification": "see PROJECT_STATUS.md T-005"
+      },
+      "blocker": "Independent QA, then owner-approved read-only live verification."
     },
     {
       "id": "T-006",
