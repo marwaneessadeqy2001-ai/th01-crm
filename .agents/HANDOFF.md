@@ -1,8 +1,14 @@
 # Handoff
 
-Last updated: 2026-12-17 by Claude Code (T-006/T-015 closed for dev scope; T-014 DEV dry run QA-022).
+Last updated: 2026-12-17 by Claude Code (PROJECT PAUSED; QA-023 recorded).
 
-## T-014 DEV dry run, QA-022 (latest)
+## PAUSED CHECKPOINT (latest, 2026-12-17)
+Active editor: none. Project paused by the owner. Branch th01/setup-fixes; code unchanged since 7594433 (fixes) / a5fd304 (dry run).
+**Completed:** T-007, T-006, T-015 done (dev scope); T-005 review (QA-020 PASS dev scope, reconciliation off); T-014 candidate 080 statically reviewed (QA-021) and dry-run on DEV 119/119 rolled back (QA-022), QA-023 PASS for dry-run evidence only.
+**Pending:** (1) T-014: owner approval to add 080 as a real migration (copy from `.agents/patches/T-014-080-redeem-invitation.patch`, order after 079), apply to DEV via `--db-url`, run `npm test` and the deferred two-session concurrency test, independent QA; production only with approval. (2) T-005: owner-approved live read-only Meta check and DEV `quota_apply_reconciliation` check, then decision. (3) T-008 waits for T-005 done; planned only.
+**Resume:** read AGENTS.md, PROJECT_STATUS.md, NEXT_TASK.md, this file; verify branch/HEAD; do not apply 080 or touch production without approval. Known test failure: `redeem-invitation-migration.test.ts` until 080 exists.
+
+## T-014 DEV dry run, QA-022 (earlier)
 Active editor: none. Owner accepted the QA-012/QA-013 supplements (ChatGPT Work, `.next/TH01-QA-7594433.md`) as replacements; recorded in QA_REPORT.md; T-006 and T-015 are `done` for development scope (release still needs T-005). T-014: `scripts/followups-dev/dry-run-080.mjs` ran the reviewed candidate inside a rolled-back DEV transaction: 119/119, rollback verified from a new connection (counts, functions, triggers, migrations, users identical). 080 is NOT in `supabase/migrations` and NOT applied anywhere; concurrency test deferred (needs a committed migration). **Exact next action:** independent QA of QA-022; owner decision to add 080 as a real migration and apply it to DEV (then production only with approval). T-005 live verification and T-008 gates unchanged.
 
 ## QA-020 / QA-021 (earlier)

@@ -621,7 +621,7 @@
       "description": "redeem-invitation-migration.test.ts fails on the baseline: 9 account-scoped tables added by migration 078 are not checked before the old account is deleted. Found during T-003 testing. Not fixed.",
       "priority": "medium",
       "status": "review",
-      "assigned_agent": "claude-code",
+      "assigned_agent": null,
       "suggested_agent": "claude-code",
       "depends_on": [],
       "acceptance_criteria": [
@@ -639,10 +639,11 @@
         "npm test",
         "dry run on dev DB"
       ],
-      "review_status": "dev_dry_run_pass_qa_022; migration not installed",
+      "review_status": "dry_run_evidence_pass_qa_023; migration not installed",
       "owner_approval_required": true,
       "order": 14,
-      "progress_note": "QA-022: DEV transactional dry run of the reviewed candidate 119/119, rolled back and independently verified. Concurrency test deferred (needs committed migration). Migration 080 not added to supabase/migrations and not applied; owner approval needed for that."
+      "progress_note": "QA-022: DEV transactional dry run of the reviewed candidate 119/119, rolled back and independently verified. Concurrency test deferred (needs committed migration). Migration 080 not added to supabase/migrations and not applied; owner approval needed for that.",
+      "patch_path": ".agents/patches/T-014-080-redeem-invitation.patch"
     },
     {
       "id": "T-015",

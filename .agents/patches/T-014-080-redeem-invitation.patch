@@ -1,0 +1,207 @@
+diff --git a/supabase/migrations/080_redeem_invitation_followups.sql b/supabase/migrations/080_redeem_invitation_followups.sql
+new file mode 100644
+index 0000000..3a27e78
+--- /dev/null
++++ b/supabase/migrations/080_redeem_invitation_followups.sql
+@@ -0,0 +1,167 @@
++-- 080: Protect follow-up data during invitation redemption (T-014). Requires 078.
++-- Preserve the 076 function signature, permissions and membership checks.
++CREATE OR REPLACE FUNCTION public.redeem_invitation(
++  p_token_hash TEXT
++) RETURNS UUID
++LANGUAGE plpgsql
++SECURITY DEFINER
++SET search_path = public
++AS $$
++DECLARE
++  v_caller_id UUID := auth.uid();
++  v_inv account_invitations%ROWTYPE;
++  v_old_account_id UUID;
++  v_old_account_owner UUID;
++  v_has_other_members BOOLEAN;
++  v_has_data BOOLEAN;
++  v_seed_only BOOLEAN;
++BEGIN
++  IF v_caller_id IS NULL THEN
++    RAISE EXCEPTION 'Unauthorized' USING ERRCODE = '42501';
++  END IF;
++
++  SELECT * INTO v_inv
++  FROM account_invitations
++  WHERE token_hash = p_token_hash
++  FOR UPDATE;
++
++  IF NOT FOUND THEN
++    RAISE EXCEPTION 'Invitation not found' USING ERRCODE = '22023';
++  END IF;
++  IF v_inv.accepted_at IS NOT NULL THEN
++    RAISE EXCEPTION 'Invitation has already been redeemed'
++      USING ERRCODE = '22023';
++  END IF;
++  IF v_inv.expires_at <= NOW() THEN
++    RAISE EXCEPTION 'Invitation has expired' USING ERRCODE = '22023';
++  END IF;
++
++  SELECT p.account_id, a.owner_user_id
++  INTO v_old_account_id, v_old_account_owner
++  FROM profiles p
++  JOIN accounts a ON a.id = p.account_id
++  WHERE p.user_id = v_caller_id
++  FOR UPDATE OF p, a;
++
++  IF v_old_account_id IS NULL THEN
++    RAISE EXCEPTION 'Caller has no profile' USING ERRCODE = '42501';
++  END IF;
++
++  IF v_old_account_id = v_inv.account_id THEN
++    RAISE EXCEPTION 'You are already a member of this account'
++      USING ERRCODE = '23505';
++  END IF;
++
++  IF v_old_account_owner <> v_caller_id THEN
++    RAISE EXCEPTION 'You are already in a shared account; sign up with a different email to join this one'
++      USING ERRCODE = '23505';
++  END IF;
++
++  SELECT EXISTS (
++    SELECT 1 FROM profiles
++    WHERE account_id = v_old_account_id
++      AND user_id <> v_caller_id
++  ) INTO v_has_other_members;
++
++  IF v_has_other_members THEN
++    RAISE EXCEPTION 'Your account has other members; remove them or transfer ownership before joining another account'
++      USING ERRCODE = '23505';
++  END IF;
++
++  -- 078 seeded every existing account. Only the complete, unchanged seed
++  -- is disposable. Lock it before comparison so a concurrent edit cannot
++  -- slip between this check and deletion. The parent account is locked above.
++  PERFORM 1 FROM followup_settings WHERE account_id = v_old_account_id FOR UPDATE;
++  PERFORM 1 FROM followup_rules WHERE account_id = v_old_account_id ORDER BY id FOR UPDATE;
++
++  WITH seed(name, trigger_stage, delay_seconds, actions) AS (
++    VALUES
++      ('EXAMPLE — reminder after the preview', 'preview_sent', 7200, '[{"type":"send_message","text":"[EXAMPLE — edit before activating] Bonjour, avez-vous des questions sur {{product.name}} ?"}]'::jsonb),
++      ('EXAMPLE — reminder after the price', 'purchase_intent', 3600, '[{"type":"send_message","text":"[EXAMPLE — edit before activating] Souhaitez-vous passer à la commande de {{product.name}} ?"}]'::jsonb),
++      ('EXAMPLE — reminder after the payment details', 'payment_info_sent', 10800, '[{"type":"send_message","text":"[EXAMPLE — edit before activating] Avez-vous pu effectuer le paiement de {{product.name}} ?"}]'::jsonb)
++  )
++  SELECT EXISTS (
++    SELECT 1 FROM followup_settings s
++    WHERE s.account_id = v_old_account_id
++      AND NOT s.enabled AND s.window_cutoff_minutes = 1380
++      AND s.max_followups_per_order = 2 AND s.min_gap_minutes = 60
++      AND s.quiet_start IS NULL AND s.quiet_end IS NULL AND s.timezone = 'UTC'
++      AND s.quota_safety_margin = 50 AND s.quota_requires_reconciliation
++      AND s.quota_max_reconcile_age_hours = 36
++      AND s.optout_keywords = ARRAY[
++    'stop', 'unsubscribe', 'arret', 'arrêt', 'توقف', 'وقف', 'ايقاف', 'إيقاف']
++      AND (SELECT count(*) FROM followup_rules r WHERE r.account_id = s.account_id) = 3
++      AND NOT EXISTS (
++        SELECT 1 FROM seed e WHERE NOT EXISTS (
++          SELECT 1 FROM followup_rules r
++          WHERE r.account_id = s.account_id AND r.product_id IS NULL
++            AND r.name = e.name AND r.trigger_stage = e.trigger_stage
++            AND r.delay_seconds = e.delay_seconds AND r.actions = e.actions
++            AND r.is_example AND NOT r.is_active AND r.max_attempts = 1
++            AND NOT r.rearm_after_reply AND r.conditions = '{}'::jsonb
++            AND r.manual_task_when_blocked AND r.spend_policy = 'free_only'
++            AND r.created_at = r.updated_at AND r.created_at = s.updated_at
++        )
++      )
++  ) INTO v_seed_only;
++
++  SELECT EXISTS (
++    SELECT 1 FROM contacts WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM conversations WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM broadcasts WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM automations WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM automation_logs WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM automation_pending_executions WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM flows WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM flow_runs WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM pipelines WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM deals WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM message_templates WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM tags WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM custom_fields WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM contact_notes WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM whatsapp_config WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM api_keys WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM webhook_endpoints WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM quick_replies WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM products WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM payment_methods WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM order_events WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM notifications WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM ai_configs WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM ai_knowledge_documents WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM ai_knowledge_chunks WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM ai_usage_log WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM outbound_audit WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM followup_settings WHERE account_id = v_old_account_id AND NOT v_seed_only
++    UNION ALL SELECT 1 FROM followup_rules WHERE account_id = v_old_account_id AND NOT v_seed_only
++    UNION ALL SELECT 1 FROM messaging_quota WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM messaging_usage_snapshots WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM ctwa_windows WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM followup_jobs WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM followup_events WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM followup_tasks WHERE account_id = v_old_account_id
++    UNION ALL SELECT 1 FROM contact_followup_optouts WHERE account_id = v_old_account_id
++    LIMIT 1
++  ) INTO v_has_data;
++
++  IF v_has_data THEN
++    RAISE EXCEPTION 'Your account already contains data; sign up with a different email to join this one'
++      USING ERRCODE = '23505';
++  END IF;
++
++  UPDATE profiles
++  SET account_id = v_inv.account_id,
++      account_role = v_inv.role
++  WHERE user_id = v_caller_id;
++
++  UPDATE account_invitations
++  SET accepted_at = NOW(),
++      accepted_by_user_id = v_caller_id
++  WHERE id = v_inv.id;
++
++  DELETE FROM accounts WHERE id = v_old_account_id;
++
++  RETURN v_inv.account_id;
++END;
++$$;
+diff --git a/src/lib/auth/invitation-followups.test.ts b/src/lib/auth/invitation-followups.test.ts
+new file mode 100644
+index 0000000..664ec7a
+--- /dev/null
++++ b/src/lib/auth/invitation-followups.test.ts
+@@ -0,0 +1,28 @@
++import { readFileSync } from "node:fs";
++import { expect, it } from "vitest";
++
++const sql = (file: string) =>
++  readFileSync("supabase/migrations/" + file + ".sql", "utf8").replaceAll("\r", "");
++const guard = sql("080_redeem_invitation_followups");
++const defaults = sql("078_smart_followups");
++
++it("restricts the seed exception to settings and rules before deleting the account", () => {
++  const checks = guard.slice(guard.indexOf("SELECT 1 FROM contacts"), guard.indexOf(") INTO v_has_data"));
++  expect(checks.match(/AND NOT v_seed_only/g)).toHaveLength(2);
++  for (const table of ["followup_settings", "followup_rules"]) {
++    expect(checks).toContain("FROM " + table + " WHERE account_id = v_old_account_id AND NOT v_seed_only");
++  }
++  expect(guard).toMatch(/IF v_has_data THEN\s+RAISE EXCEPTION[\s\S]+DELETE FROM accounts/);
++});
++
++it("compares the exact three example actions and opt-out keywords from 078", () => {
++  const actions = defaults.match(/'\[\{"type":"send_message","text":"\[EXAMPLE[^']+'::jsonb/g);
++  expect(actions).toHaveLength(3);
++  for (const action of actions!) expect(guard).toContain(action);
++  const keywords = defaults.match(/optout_keywords TEXT\[\] NOT NULL DEFAULT (ARRAY\[[^\]]+\])/);
++  expect(guard).toContain("s.optout_keywords = " + keywords![1]);
++  expect(guard).toContain("r.account_id = s.account_id) = 3");
++  expect(guard).toContain("r.is_example AND NOT r.is_active");
++  expect(guard).toContain("r.actions = e.actions");
++  expect(guard).toContain("r.created_at = r.updated_at AND r.created_at = s.updated_at");
++});
