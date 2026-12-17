@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  FIRST_TIER_PERIOD, MAX_REPORTING_LAG_SECONDS, monthWindow, reconcileTarget, runReconciliation, verifyAnalytics,
-  type QuotaState, type ReconcileDeps, type ReconcileTarget,
+  FIRST_TIER_PERIOD, monthWindow, reconcileTarget, runReconciliation, verifyAnalytics,
+  type QuotaState, type ReconcileDeps, type ReconcileSummary, type ReconcileTarget, type TargetListing,
 } from './reconcile'
 import { runCronPasses } from './cron-pass'
 
@@ -13,7 +13,7 @@ const PHONE = '15550783881'
 const REQUEST_END = Math.floor(NOW.getTime() / 1000)
 
 const pt = (over: Record<string, unknown> = {}) => ({
-  start: win.startEpoch, end: win.nextStartEpoch, phone_number: PHONE,
+  start: win.startEpoch, end: REQUEST_END, phone_number: PHONE,
   pricing_type: 'FREE_CUSTOMER_SERVICE', pricing_category: 'SERVICE', volume: 40, ...over,
 })
 const page = (points: unknown[], next?: string) => ({ pricing_analytics: { data: [{ data_points: points }], ...(next ? { paging: { next } } : {}) } })
@@ -22,17 +22,20 @@ function setup(pages: unknown[], opts: { quota?: Partial<QuotaState> | null; dis
   let i = 0
   const apply = vi.fn(async () => {})
   const invalidate = vi.fn(async () => {})
+  const invalidateAccount = vi.fn(async () => {})
   const fetchPage = vi.fn(async () => pages[Math.min(i++, pages.length - 1)])
   const deps: ReconcileDeps = {
     now: () => NOW,
-    listTargets: async () => [T],
+    listTargets: async () => list(T),
+    invalidateAccount,
     displayNumber: async () => (opts.display === undefined ? PHONE : opts.display),
     readQuota: async () => (opts.quota === undefined ? { confirmed_free: 10, meta_reported_free: null, reconciled_at: null }
       : opts.quota === null ? null : { confirmed_free: 0, meta_reported_free: null, reconciled_at: null, ...opts.quota }),
     fetchPage, apply, invalidate,
   }
-  return { deps, apply, fetchPage, invalidate }
+  return { deps, apply, fetchPage, invalidate, invalidateAccount }
 }
+const list = (...targets: ReconcileTarget[]): TargetListing => ({ targets, unresolved: [] })
 const NEXT = 'https://graph.facebook.com/v21.0/w1?after=abc'
 
 describe('monthWindow (Meta resets at 12am Messaging-account time)', () => {
@@ -97,13 +100,23 @@ describe('verifyAnalytics', () => {
     expect(ok([pt({ end: win.startEpoch + 1 })])).toBe('incomplete_coverage')
     expect(ok([pt({ end: win.startEpoch + 1 }), pt({ pricing_type: 'REGULAR', end: win.startEpoch + 1 })])).toBe('incomplete_coverage')
   })
-  it('allows only the documented-assumption reporting lag', () => {
-    expect(ok([pt({ end: REQUEST_END - MAX_REPORTING_LAG_SECONDS })])).toMatchObject({ freeServiceVolume: 40 })
-    expect(ok([pt({ end: REQUEST_END - MAX_REPORTING_LAG_SECONDS - 1 })])).toBe('incomplete_coverage')
+  it('QA-012 #1: a one-second point 30 minutes into the month is rejected (no lag allowance exists)', () => {
+    const early = new Date(win.startEpoch * 1000 + 30 * 60_000)
+    const requestEnd = Math.floor(early.getTime() / 1000)
+    const v = (end: number) => verifyAnalytics([pt({ end })], { win, displayNumber: PHONE, requestEnd, confirmedFree: 0, previousMetaFree: null })
+    expect(v(win.startEpoch + 1)).toBe('incomplete_coverage')
+    expect(v(requestEnd - 1)).toBe('incomplete_coverage')
+    expect(v(requestEnd - 600)).toBe('incomplete_coverage')
+    expect(v(requestEnd)).toMatchObject({ freeServiceVolume: 40 })
+  })
+  it('QA-012 #2: a future reporting end is rejected, including the end of the month', () => {
+    expect(ok([pt({ end: REQUEST_END + 1 })])).toBe('future_period')
+    expect(ok([pt({ end: win.nextStartEpoch })])).toBe('future_period')
     expect(ok([pt({ end: REQUEST_END })])).toMatchObject({ freeServiceVolume: 40 })
   })
-  it('requires every row to cover the same period', () => {
-    expect(ok([pt({ end: REQUEST_END }), pt({ pricing_type: 'REGULAR', end: win.nextStartEpoch })])).toBe('inconsistent_coverage')
+  it('rows that disagree on the period are rejected', () => {
+    expect(ok([pt({ end: REQUEST_END }), pt({ pricing_type: 'REGULAR', end: REQUEST_END - 5 })])).toBe('incomplete_coverage')
+    expect(ok([pt({ end: REQUEST_END }), pt({ pricing_type: 'REGULAR', end: win.nextStartEpoch })])).toBe('future_period')
   })
   // QA-011 finding 2: unexplained decrease
   it('rejects 80 free messages when Meta already reported 900', () => {
@@ -250,7 +263,7 @@ describe('QA-011: failures can no longer authorize follow-ups', () => {
     expect((await runReconciliation(good.deps)).blocking).toBe(false)
   })
   it('an unknown zone, or targets that cannot be listed, are blocking', async () => {
-    const z = setup([page([pt()])]); z.deps.listTargets = async () => [{ ...T, timezone: 'Nope/Zone' }]
+    const z = setup([page([pt()])]); z.deps.listTargets = async () => list({ ...T, timezone: 'Nope/Zone' })
     expect((await runReconciliation(z.deps)).blocking).toBe(true)
     const l = setup([page([pt()])]); l.deps.listTargets = async () => { throw new Error('db down') }
     expect(await runReconciliation(l.deps)).toMatchObject({ blocking: true, error: 'list_targets_failed', applied: 0 })
@@ -258,7 +271,7 @@ describe('QA-011: failures can no longer authorize follow-ups', () => {
   it('only the failing account is cleared', async () => {
     const t2: ReconcileTarget = { accountId: 'acc-2', phoneNumberId: 'p2', wabaId: 'w2', timezone: TZ }
     const { deps, invalidate } = setup([page([pt()])])
-    deps.listTargets = async () => [T, t2]
+    deps.listTargets = async () => list(T, t2)
     deps.fetchPage = async (t) => (t.accountId === 'acc-2' ? page([pt({ end: win.startEpoch + 1 })]) : page([pt()]))
     const s = await runReconciliation(deps)
     expect(s).toMatchObject({ applied: 1, failed: 1, blocking: false })
@@ -268,7 +281,7 @@ describe('QA-011: failures can no longer authorize follow-ups', () => {
 })
 
 describe('runCronPasses: reconciliation first, follow-ups only when evidence is safe', () => {
-  const summary = (blocking: boolean) => ({ applied: 0, skipped: 0, failed: blocking ? 1 : 0, blocking, results: [] })
+  const summary = (blocking: boolean): ReconcileSummary => ({ applied: 0, skipped: 0, failed: blocking ? 1 : 0, blocking, notReached: 0, unresolved: 0, results: [] })
   it('runs reconciliation before follow-ups', async () => {
     const order: string[] = []
     await runCronPasses({
@@ -295,7 +308,7 @@ describe('runReconciliation', () => {
     const t3: ReconcileTarget = { accountId: 'acc-3', phoneNumberId: 'p3', wabaId: 'w3', timezone: TZ }
     const apply = vi.fn(async () => {})
     const deps: ReconcileDeps = {
-      now: () => NOW, listTargets: async () => [T, t2, t3],
+      now: () => NOW, listTargets: async () => list(T, t2, t3), invalidateAccount: async () => {},
       displayNumber: async () => PHONE,
       readQuota: async () => null,
       invalidate: async () => {},
@@ -312,5 +325,63 @@ describe('runReconciliation', () => {
     const { deps } = setup([page([pt()])])
     deps.apply = async () => { throw new Error('apply failed') }
     expect((await runReconciliation(deps)).failed).toBe(1)
+  })
+})
+
+describe('QA-012 #3: eligible accounts are never silently omitted', () => {
+  const unresolved = (...ids: string[]): TargetListing => ({ targets: [], unresolved: ids.map((accountId) => ({ accountId, reason: 'no_connected_config' })) })
+  it('an eligible account without a usable connection is a failure and its evidence is cleared', async () => {
+    const { deps, invalidateAccount } = setup([page([pt()])])
+    deps.listTargets = async () => ({ targets: [T], unresolved: [{ accountId: 'acc-9', reason: 'token_unreadable' }] })
+    const s = await runReconciliation(deps)
+    expect(s).toMatchObject({ applied: 1, failed: 1, unresolved: 1, blocking: false })
+    expect(invalidateAccount).toHaveBeenCalledWith('acc-9')
+    expect(s.results.find((r) => r.accountId === 'acc-9')?.outcome).toEqual({ status: 'failed', reason: 'token_unreadable', invalidated: true })
+  })
+  it('if that evidence cannot be cleared the pass is blocking, so follow-ups are skipped', async () => {
+    const { deps } = setup([page([pt()])])
+    deps.listTargets = async () => unresolved('acc-9')
+    deps.invalidateAccount = async () => { throw new Error('db') }
+    const s = await runReconciliation(deps)
+    expect(s.blocking).toBe(true)
+    const followups = vi.fn(async () => ({ sent: 1 }))
+    expect((await runCronPasses({ reconcile: async () => s, followups })).followups).toEqual({ skipped: 'quota_reconciliation_unsafe' })
+    expect(followups).not.toHaveBeenCalled()
+  })
+  it('never touches another account while clearing one (scoped by that account id only)', async () => {
+    const { deps, invalidateAccount } = setup([page([pt()])])
+    deps.listTargets = async () => unresolved('acc-8', 'acc-9')
+    await runReconciliation(deps)
+    expect(invalidateAccount.mock.calls).toEqual([['acc-8'], ['acc-9']])
+  })
+  it('targets the time budget did not reach are reported as not_reached, never hidden', async () => {
+    const ts = ['a', 'b', 'c'].map((n): ReconcileTarget => ({ ...T, accountId: 'acc-' + n, phoneNumberId: 'p' + n }))
+    let clock = NOW.getTime()
+    const { deps } = setup([page([pt()])])
+    deps.now = () => new Date(clock)
+    deps.budgetMs = 1000
+    deps.listTargets = async () => list(...ts)
+    deps.fetchPage = async () => { clock += 600; return page([pt({ end: REQUEST_END })]) } // 'now' moves, so coverage is checked at NOW below
+    deps.readQuota = async () => null
+    const s = await runReconciliation(deps)
+    expect(s.notReached).toBeGreaterThan(0)
+    expect(s.results.filter((r) => r.outcome.status === 'skipped' && (r.outcome as { reason: string }).reason === 'not_reached')).toHaveLength(s.notReached)
+    expect(s.results).toHaveLength(3)
+  })
+})
+
+describe('reconciliation stays disabled by default', () => {
+  it('only the exact value "true" switches it on', async () => {
+    const { reconcileEnabled } = await import('./reconcile-deps')
+    const prev = process.env.FOLLOWUP_RECONCILE_ENABLED
+    try {
+      delete process.env.FOLLOWUP_RECONCILE_ENABLED
+      expect(reconcileEnabled()).toBe(false)
+      for (const v of ['1', 'TRUE', 'yes', '']) { process.env.FOLLOWUP_RECONCILE_ENABLED = v; expect(reconcileEnabled()).toBe(false) }
+      process.env.FOLLOWUP_RECONCILE_ENABLED = 'true'
+      expect(reconcileEnabled()).toBe(true)
+    } finally {
+      if (prev === undefined) delete process.env.FOLLOWUP_RECONCILE_ENABLED; else process.env.FOLLOWUP_RECONCILE_ENABLED = prev
+    }
   })
 })

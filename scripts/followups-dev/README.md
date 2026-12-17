@@ -42,4 +42,6 @@ npx vitest run --config vitest.followups-e2e.config.ts   # 37 tests, about 1.5 m
 
 ## T-005 reconciliation
 
+Unit tests also cover the account listing (`reconcile-deps.test.ts`: complete pagination, unresolved accounts). Coverage is exact: a data point must end exactly at the requested end; no reporting lag is assumed (confirm the real bucket ends in the owner-approved live check).
+
 Unit tests only (`npx vitest run src/lib/followups/reconcile.test.ts`): mocked Graph responses, no network, no database. A dev check of `quota_apply_reconciliation` and the live read-only Meta check are separate, owner-approved steps (see PROJECT_STATUS.md, T-005).

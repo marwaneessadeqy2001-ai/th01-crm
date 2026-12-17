@@ -31,12 +31,19 @@
 export const FIRST_TIER_PERIOD = '2026-10-01'
 export const MAX_PAGES = 10
 /**
- * How far the end of Meta's reporting period may trail the end of our request. The docs read give no
- * reporting delay, so this is a conservative ASSUMPTION to be confirmed live; too small only fails
- * closed. A point covering less than [start, requestEnd - this] is incomplete data.
+ * Coverage is exact: every data point must start at the local month start and end exactly at the end
+ * of the period we requested (now, never later). No reporting-lag allowance is assumed, because the
+ * docs state none. A point that ends earlier is incomplete data, one that ends later is a future
+ * period; both fail closed. If live Meta answers with different bucket ends, reconciliation fails
+ * closed with a reason and the owner decides from the observed payload; nothing is guessed.
  */
-export const MAX_REPORTING_LAG_SECONDS = 3600
 const KNOWN_TYPES = new Set(['FREE_CUSTOMER_SERVICE', 'FREE_ENTRY_POINT', 'REGULAR'])
+
+/** An account that is eligible for reconciliation but cannot be reconciled (no usable connection). */
+export interface UnresolvedAccount { accountId: string; reason: string }
+
+/** Every eligible account appears exactly once: as a target or as unresolved. Never silently omitted. */
+export interface TargetListing { targets: ReconcileTarget[]; unresolved: UnresolvedAccount[] }
 
 export interface ReconcileTarget {
   accountId: string
@@ -52,7 +59,12 @@ export interface AnalyticsRequest { start: number; end: number; displayNumber: s
 
 export interface ReconcileDeps {
   now(): Date
-  listTargets(): Promise<ReconcileTarget[]>
+  /** MUST throw when coverage cannot be established (a failed or incomplete read): never a partial list. */
+  listTargets(): Promise<TargetListing>
+  /** Clears reconciled_at of ALL of this account's quota rows (idempotent); throws on a database error. */
+  invalidateAccount(accountId: string): Promise<void>
+  /** Time budget for one pass in ms; targets not reached when it is spent are reported, never hidden. */
+  budgetMs?: number
   /** The phone's display number, digits only; null when it cannot be read. */
   displayNumber(t: ReconcileTarget): Promise<string | null>
   /** null = no row yet. MUST throw on a database error: an error is never "no usage". */
@@ -86,6 +98,10 @@ export interface ReconcileSummary {
   failed: number
   /** True when earlier evidence may still authorize follow-ups: a failure that could not be invalidated, or a pass that could not run. */
   blocking: boolean
+  /** Eligible accounts the pass did not get to (time budget); their evidence is only trusted by age (078). */
+  notReached: number
+  /** Accounts that are eligible but have no usable connection (counted in `failed`). */
+  unresolved: number
   error?: string
   results: { accountId: string; phoneNumberId: string; outcome: ReconcileOutcome }[]
 }
@@ -172,7 +188,6 @@ export interface VerifyContext {
 
 export function verifyAnalytics(points: unknown[], ctx: VerifyContext): Verified | string {
   const { win, displayNumber, confirmedFree } = ctx
-  let coverage: { start: number; end: number } | null = null
   if (points.length === 0) return 'empty_analytics'
   const seen = new Set<string>()
   const rows: ReconcileRow[] = []
@@ -190,11 +205,10 @@ export function verifyAnalytics(points: unknown[], ctx: VerifyContext): Verified
     // month start means the zone differs from the configured one, or the period is not a month.
     if (start !== win.startEpoch) return 'period_misaligned'
     if ((end as number) <= (start as number) || (end as number) > win.nextStartEpoch) return 'period_misaligned'
-    // One reporting period for every row, and it must reach (almost) the end of what we asked for:
-    // a point covering one second from month start is not the month.
-    if (coverage && coverage.end !== end) return 'inconsistent_coverage'
-    coverage = { start: start as number, end: end as number }
-    if ((end as number) < ctx.requestEnd - MAX_REPORTING_LAG_SECONDS) return 'incomplete_coverage'
+    // Exact coverage of what we asked for: [month start, requestEnd]. Later is a future period,
+    // earlier is incomplete (a one-second point 30 minutes into the month is not the month).
+    if ((end as number) > ctx.requestEnd) return 'future_period'
+    if ((end as number) < ctx.requestEnd) return 'incomplete_coverage'
     const category = pricing_category.toUpperCase()
     const key = `${type}|${category}`
     if (seen.has(key)) return 'duplicate_row'
@@ -285,15 +299,36 @@ async function attempt(t: ReconcileTarget, deps: ReconcileDeps, now: Date, win: 
 
 /** One pass over every target; one target's failure never affects another. Errors are never thrown. */
 export async function runReconciliation(deps: ReconcileDeps): Promise<ReconcileSummary> {
-  const summary: ReconcileSummary = { applied: 0, skipped: 0, failed: 0, blocking: false, results: [] }
-  let targets: ReconcileTarget[]
+  const summary: ReconcileSummary = { applied: 0, skipped: 0, failed: 0, blocking: false, notReached: 0, unresolved: 0, results: [] }
+  let listing: TargetListing
   try {
-    targets = await deps.listTargets()
+    listing = await deps.listTargets()
   } catch {
-    // Cannot even tell whose evidence to clear: nothing may be trusted this tick.
+    // Coverage of the eligible accounts is uncertain: nothing may be trusted this tick.
     return { ...summary, blocking: true, error: 'list_targets_failed' }
   }
-  for (const t of targets) {
+  // An eligible account with no usable connection is a failure, not an omission: its earlier evidence
+  // is cleared (078 then blocks it as quota_uncertain); if that cannot be done the pass is blocking.
+  for (const u of listing.unresolved) {
+    let invalidated = true
+    try {
+      await deps.invalidateAccount(u.accountId)
+    } catch {
+      invalidated = false
+      summary.blocking = true
+    }
+    summary.failed++
+    summary.unresolved++
+    summary.results.push({ accountId: u.accountId, phoneNumberId: '', outcome: { status: 'failed', reason: u.reason, invalidated } })
+  }
+  const started = deps.now().getTime()
+  for (const t of listing.targets) {
+    if (deps.budgetMs !== undefined && deps.now().getTime() - started >= deps.budgetMs) {
+      summary.skipped++
+      summary.notReached++
+      summary.results.push({ accountId: t.accountId, phoneNumberId: t.phoneNumberId, outcome: { status: 'skipped', reason: 'not_reached' } })
+      continue
+    }
     let outcome: ReconcileOutcome
     try {
       outcome = await reconcileTarget(t, deps)

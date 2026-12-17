@@ -1,8 +1,11 @@
 # Handoff
 
-Last updated: 2026-12-17 by Claude Code (QA-017 fixes for T-015, in review for QA-018).
+Last updated: 2026-12-17 by Claude Code (T-015 passed QA-018 dev scope; T-005 resumed, in review for QA-019).
 
-## T-015 QA-017 fixes (latest): in review, next is QA-018
+## T-005 resumed (latest): in review, next is QA-019
+Active editor: none. QA-018 PASS (dev scope) for T-015; it stays `review` until the reviewer's full QA-013 report is attached (also needed for T-006). T-005 resumed by owner approval; QA-012 supplemental findings (4) recorded in QA_REPORT.md with the fix summary: exact period coverage (no lag assumption, future/incomplete rejected), unresolved accounts (no config, ambiguous, incomplete, unreadable token) are failures with account-wide evidence clearing and block if that fails, complete keyset pagination (empty-page stop, read error or >100 pages fails closed), time budget with reported not_reached. Concurrency reviewed: safe in the conservative direction, no migration. Reconciliation still off by default (`FOLLOWUP_RECONCILE_ENABLED` unset). Targeted tests 177 pass, tsc and eslint clean. **Exact next action:** independent review QA-019; the original QA-012 finding text still needs attaching; live Meta read-only check (exact period end is the main unknown) and a dev RPC check stay separate owner-approved steps. T-008 not started. No migration, no database write, no live Meta, nothing deployed.
+
+## T-015 QA-017 fixes (earlier, passed QA-018)
 Active editor: none. QA-017 (changes_required on 7ba57df) recorded in QA_REPORT.md with the fix summary: app-binding verdicts (`verifyAppBinding`: verified / rejected / unverifiable; `isSignedByAccountApp` unchanged for other paths) so a temporarily unverifiable ownership gives 503 on user_preferences while a confirmed wrong app stays final; one shared deadline (`src/lib/deadline.ts`) across account lookup, verification, backoff, contact lookup and RPC, checked before every attempt, in-flight steps abandoned, unfinished work gives 503. Targeted tests 876 pass, tsc and eslint clean (full suite not rerun). Exact next action: independent review QA-018. T-008 not started (needs T-005, T-006, T-015). No migration, no database write, no live Meta, nothing deployed.
 
 ## T-015 in review (earlier, superseded)

@@ -2,10 +2,13 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { metaApiBase } from '@/lib/whatsapp/meta-version'
-import { digits, type AnalyticsRequest, type ReconcileDeps, type ReconcileTarget } from './reconcile'
+import { digits, type AnalyticsRequest, type ReconcileDeps, type TargetListing } from './reconcile'
 
 const TIMEOUT_MS = 15_000
-const MAX_TARGETS = 50
+/** Page size and safety cap of the account listing (cap = 100 pages: beyond it coverage is uncertain and the pass blocks). */
+export const LIST_PAGE = 50
+export const MAX_LIST_PAGES = 100
+const PASS_BUDGET_MS = 45_000
 
 /** True only when the owner switched live reconciliation on; off by default (read-only Graph calls). */
 export const reconcileEnabled = () => process.env.FOLLOWUP_RECONCILE_ENABLED === 'true'
@@ -28,24 +31,57 @@ export function reconcileDeps(db: SupabaseClient = supabaseAdmin()): ReconcileDe
   return {
     now: () => new Date(),
 
+    budgetMs: PASS_BUDGET_MS,
+
     async listTargets() {
-      const { data: settings, error } = await db.from('followup_settings')
-        .select('account_id, timezone').eq('enabled', true).eq('quota_requires_reconciliation', true).limit(MAX_TARGETS)
-      if (error) throw new Error('settings read failed') // never "no accounts"
-      if (!settings?.length) return []
-      const out: ReconcileTarget[] = []
-      for (const s of settings) {
-        const { data: cfg, error: cfgError } = await db.from('whatsapp_config').select('phone_number_id, waba_id, access_token, status')
-          .eq('account_id', s.account_id as string).eq('status', 'connected').maybeSingle()
+      // Keyset pagination over the unique account_id: deterministic, no row skipped or repeated, and it
+      // does not trust a short page (the server may cap page size), so it runs until an empty page.
+      const out: TargetListing = { targets: [], unresolved: [] }
+      let cursor: string | null = null
+      for (let pageNo = 0; ; pageNo++) {
+        if (pageNo >= MAX_LIST_PAGES) throw new Error('too many accounts to list') // coverage uncertain: fail closed
+        let q = db.from('followup_settings').select('account_id, timezone')
+          .eq('enabled', true).eq('quota_requires_reconciliation', true)
+          .order('account_id', { ascending: true }).limit(LIST_PAGE)
+        if (cursor) q = q.gt('account_id', cursor)
+        const { data: settings, error } = await q
+        if (error) throw new Error('settings read failed') // never "no accounts"
+        if (!settings?.length) break
+        const ids = settings.map((s) => s.account_id as string)
+        const { data: cfgs, error: cfgError } = await db.from('whatsapp_config')
+          .select('account_id, phone_number_id, waba_id, access_token').in('account_id', ids).eq('status', 'connected')
         if (cfgError) throw new Error('config read failed')
-        if (!cfg?.waba_id || !cfg.phone_number_id || !cfg.access_token) continue
-        try {
-          const t: ReconcileTarget = { accountId: s.account_id as string, phoneNumberId: cfg.phone_number_id as string, wabaId: cfg.waba_id as string, timezone: s.timezone as string }
-          tokens.set(t.accountId, decrypt(cfg.access_token as string))
-          out.push(t)
-        } catch { /* undecryptable token: skip this account, others continue */ }
+        const byAccount = new Map<string, Record<string, unknown>[]>()
+        for (const c of cfgs ?? []) {
+          const list = byAccount.get(c.account_id as string) ?? []
+          list.push(c as Record<string, unknown>)
+          byAccount.set(c.account_id as string, list)
+        }
+        for (const s of settings) {
+          const accountId = s.account_id as string
+          const rows = byAccount.get(accountId) ?? []
+          if (rows.length === 0) { out.unresolved.push({ accountId, reason: 'no_connected_config' }); continue }
+          if (rows.length > 1) { out.unresolved.push({ accountId, reason: 'ambiguous_config' }); continue }
+          const cfg = rows[0]
+          if (!cfg.waba_id || !cfg.phone_number_id || !cfg.access_token) { out.unresolved.push({ accountId, reason: 'incomplete_config' }); continue }
+          try {
+            tokens.set(accountId, decrypt(cfg.access_token as string))
+          } catch {
+            out.unresolved.push({ accountId, reason: 'token_unreadable' }) // reason only: never the token
+            continue
+          }
+          out.targets.push({ accountId, phoneNumberId: cfg.phone_number_id as string, wabaId: cfg.waba_id as string, timezone: s.timezone as string })
+        }
+        cursor = ids[ids.length - 1]
       }
       return out
+    },
+
+    // All of one account's quota rows: used when the account cannot be reconciled at all.
+    async invalidateAccount(accountId) {
+      const { error } = await db.from('messaging_quota').update({ reconciled_at: null })
+        .eq('account_id', accountId).not('reconciled_at', 'is', null)
+      if (error) throw new Error('invalidate failed')
     },
 
     async displayNumber(t) {
