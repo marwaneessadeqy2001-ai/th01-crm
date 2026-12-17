@@ -20,7 +20,7 @@ Goal: replace Garean (300 MAD/month) with 0 MAD setup and ≤ 50 MAD/month hosti
 
 **State:** migrations `078_smart_followups.sql` and `079_late_pricing.sql` are applied to **dev only** (dev at 079, production still at 072, nothing deployed). The webhook pricing change (T-003, done) and the follow-up runner (T-004, in review) are written; the UI is **not written**. Follow-ups are off for every account and the three example rules are inactive.
 
-### T-004 follow-up runner (2026-12-17, in independent review; not deployed)
+### T-004 follow-up runner (2026-12-17, DONE for development scope after QA-010 PASS on 2a489cc; not deployed, no real Meta/handset test)
 - **Code:** `src/lib/followups/` (`core.ts` pure rules, `runner.ts` the pass, `deps.ts` production wiring). One extra pass at the start of `/api/automations/cron`, in its own try/catch so the existing drain is never affected; inert until an account enables follow-ups.
 - **Pass:** `followup_settle` -> `followup_claim_due` (batches of 5, 45 s budget) -> per job: render text (no raw `{{...}}` is ever sent) and resolve recipient/token **before** `followup_begin_send` -> send through the existing guard (origin `automation`, 25 s timeout) -> `followup_record_result`. The database owns every rule (23 h window, 2 per order, quota, takeover, reply, opt-out, payment stage).
 - **Never resends:** after `begin_send`, only a guard refusal (blocked) or a Meta 4xx other than 408 (rejected) counts as "not sent"; 5xx, 408, network errors, timeouts and a missing message id are `unknown_outcome` with a verify task. A failure before `begin_send` leaves the claim; `settle` requeues it after 10 min.

@@ -222,7 +222,7 @@
       "title": "Phase 5.3: follow-up runner",
       "description": "One extra pass in the automations cron: followup_settle, followup_claim_due, then per job followup_begin_send, send via the existing outbound guard (origin automation), followup_record_result. Fake-Meta E2E on dev.",
       "priority": "high",
-      "status": "review",
+      "status": "done",
       "assigned_agent": "claude-code",
       "suggested_agent": "claude-code",
       "depends_on": [
@@ -251,7 +251,7 @@
         "test",
         "fake-Meta E2E on dev"
       ],
-      "review_status": "qa_009_fixed_awaiting_rereview",
+      "review_status": "qa_010_pass",
       "owner_approval_required": true,
       "order": 4,
       "owner_approved": "2026-12-17",
@@ -273,10 +273,8 @@
         "a failure before begin_send leaves the claim; settle() requeues it after 10 minutes",
         "no UI; the runner claims for every account in one pass"
       ],
-      "required_changes": [
-        "Independent re-review of the QA-009 fix (QA-010)"
-      ],
-      "blocker": "Independent QA.",
+      "required_changes": [],
+      "blocker": null,
       "review_history": [
         {
           "qa": "QA-007",
@@ -295,6 +293,12 @@
           "reviewer": "independent (relayed by owner)",
           "commit": "cca22ee",
           "verdict": "changes_required"
+        },
+        {
+          "qa": "QA-010",
+          "reviewer": "independent (relayed by owner)",
+          "commit": "2a489cc",
+          "verdict": "pass (development scope)"
         }
       ]
     },
