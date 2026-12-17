@@ -5,7 +5,7 @@ _Updated 2026-12-15. **Deployed:** VPS release `fc986d0`, production database at
 ## Phase 5.3 (smart follow-ups) — database layer on dev, runner not started
 Details and results: `PROJECT_STATUS.md` → "Phase 5.3". Migrations `078` and `079` are applied to **dev only**; checks: `scripts/followups-dev/README.md`. Next, in order:
 1. T-003 (status webhook pricing): TypeScript done; migration 079 applied to dev and tested (dry run 29/29, concurrency 6/6). **Open:** independent QA of that evidence, then `done`. Production later: apply 078 and 079 together. See `.agents/HANDOFF.md`.
-2. ~~Runner in the automations cron~~ written; QA-007 race fixed; fake-Meta E2E 33/33 on dev (T-004, awaiting re-review; `PROJECT_STATUS.md` → "T-004"). Not deployed.
+2. ~~Runner in the automations cron~~ written; QA-007 race and QA-008 replay-error handling fixed; fake-Meta E2E 35/35 on dev (T-004, awaiting re-review; `PROJECT_STATUS.md` → "T-004"). Not deployed.
 3. Daily `pricing_analytics` reconciliation (`quota_apply_reconciliation`); until then shared-number follow-ups stay blocked as "quota uncertain".
 4. "Order stage" automation step and `user_preferences` opt-out webhook.
 5. UI (settings, rules, order tab, tasks, log).

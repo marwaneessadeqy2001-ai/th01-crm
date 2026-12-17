@@ -126,6 +126,7 @@ async function findAccountMessages(
 async function tryWrite<T extends { error: unknown }>(
   operation: string,
   write: () => PromiseLike<T>,
+  onFailure?: (operation: string) => void,
 ): Promise<T | null> {
   try {
     const result = await write()
@@ -135,6 +136,7 @@ async function tryWrite<T extends { error: unknown }>(
     // must still be conditional on the current database status.
   }
   console.error('[message-status] write failed:', operation)
+  onFailure?.(operation)
   return null
 }
 
@@ -145,11 +147,12 @@ async function fillMissingPricing(
   db: SupabaseClient,
   ids: string[],
   pricing: Record<string, string>,
+  onFailure?: (operation: string) => void,
 ): Promise<void> {
   if (!ids.length) return
   await Promise.all(Object.entries(pricing).map(async ([column, value]) => {
     await tryWrite('message pricing', () => db.from('messages')
-      .update({ [column]: value }).in('id', ids).is(column, null))
+      .update({ [column]: value }).in('id', ids).is(column, null), onFailure)
   }))
 }
 
@@ -160,6 +163,7 @@ async function advanceMessages(
   failure: MessageStatusFailure | null,
   pricing: MessagePricing | null = null,
   onStatusFailure?: () => void,
+  onFailure?: (operation: string) => void,
 ): Promise<AdvancedMessage[]> {
   const ids = rows
     .filter((row) => canAdvanceMessageStatus(row.status, status))
@@ -167,7 +171,7 @@ async function advanceMessages(
   const fields = pricingPatch(pricing)
   const allIds = rows.map((row) => row.id)
   if (!ids.length) {
-    await fillMissingPricing(db, allIds, fields)
+    await fillMissingPricing(db, allIds, fields, onFailure)
     return []
   }
 
@@ -186,7 +190,7 @@ async function advanceMessages(
         .in('id', targets).in('status', statusesAdvanceableTo(status))
       for (const column of Object.keys(extra)) update = update.is(column, null)
       return update.select('id, conversation_id')
-    })
+    }, onFailure)
 
   const first = await writeStatus(ids, fields)
   const advanced = (first?.data ?? []) as AdvancedMessage[]
@@ -198,12 +202,12 @@ async function advanceMessages(
   const remaining = allIds.filter((id) => !advanced.some((row) => row.id === id))
   // If the combined statement failed, prioritize the plain status write.
   // A committed but unacknowledged status cannot advance a second time.
-  if (first) await fillMissingPricing(db, remaining, fields)
+  if (first) await fillMissingPricing(db, remaining, fields, onFailure)
   const retry = remaining.filter((id) => ids.includes(id))
   if (!retry.length) return advanced
   const result = await writeStatus(retry, {})
   if (!result) onStatusFailure?.()
-  if (!first) await fillMissingPricing(db, remaining, fields)
+  if (!first) await fillMissingPricing(db, remaining, fields, onFailure)
   return advanced.concat(result?.data ?? [])
 }
 
@@ -243,12 +247,32 @@ async function storePendingStatus(
   }
 }
 
-export async function applyPendingMessageStatuses(
+/**
+ * Outcome of a replay of early statuses. `failures` is empty when the replay did
+ * everything it set out to do, including when there was nothing parked
+ * (`pending: 0`). Any entry means a database error or an unapplied status:
+ * parked evidence is kept where a later replay can use it, and a repeat is safe
+ * (transitions are guarded, pricing only fills empty columns).
+ */
+export interface PendingReplayResult {
+  advanced: AdvancedMessage[]
+  /** Parked statuses found for this wamid. */
+  pending: number
+  failures: string[]
+}
+
+/**
+ * Same work as applyPendingMessageStatuses, but a database failure is reported
+ * instead of looking like "nothing to do". Use it where a missed replay matters.
+ */
+export async function replayPendingMessageStatuses(
   db: SupabaseClient,
   accountId: string,
   wamid: string,
-): Promise<AdvancedMessage[]> {
-  if (!wamid) return []
+): Promise<PendingReplayResult> {
+  const result: PendingReplayResult = { advanced: [], pending: 0, failures: [] }
+  if (!wamid) return result
+  const fail = (what: string) => { result.failures.push(what) }
 
   const { data: pending, error } = await db
     .from('pending_message_statuses')
@@ -260,16 +284,25 @@ export async function applyPendingMessageStatuses(
 
   if (error) {
     console.error('[message-status] early status lookup failed:', error.message)
-    return []
+    fail('early status lookup')
+    return result
   }
   const parked = (pending ?? []) as PendingStatusRow[]
-  if (parked.length === 0) return []
+  result.pending = parked.length
+  if (parked.length === 0) return result
 
   const rows = await findAccountMessages(db, accountId, wamid)
-  if (!rows || rows.length === 0) return []
+  if (!rows) {
+    fail('message lookup')
+    return result
+  }
+  if (rows.length === 0) {
+    fail('message not found')
+    return result
+  }
 
   let statusFailed = false
-  const advanced: AdvancedMessage[] = []
+  const advanced = result.advanced
   for (const row of rows) {
     const target = furthestReachableStatus(
       row.status,
@@ -300,14 +333,14 @@ export async function applyPendingMessageStatuses(
     if (target) {
       advanced.push(...(await advanceMessages(db, [row], target, failure, pricing, () => {
         statusFailed = true
-      })))
+      }, fail)))
     } else {
-      await fillMissingPricing(db, [row.id], pricingPatch(pricing))
+      await fillMissingPricing(db, [row.id], pricingPatch(pricing), fail)
     }
   }
 
   // Keep the evidence for a later replay when the status itself failed.
-  if (statusFailed) return advanced
+  if (statusFailed) return result
   const { error: clearError } = await db
     .from('pending_message_statuses')
     .delete()
@@ -315,9 +348,18 @@ export async function applyPendingMessageStatuses(
     .eq('wamid', wamid)
   if (clearError) {
     console.error('[message-status] clearing applied early statuses failed:', clearError.message)
+    fail('clearing applied statuses')
   }
 
-  return advanced
+  return result
+}
+
+export async function applyPendingMessageStatuses(
+  db: SupabaseClient,
+  accountId: string,
+  wamid: string,
+): Promise<AdvancedMessage[]> {
+  return (await replayPendingMessageStatuses(db, accountId, wamid)).advanced
 }
 
 export async function applyMessageStatus(

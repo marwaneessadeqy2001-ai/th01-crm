@@ -251,15 +251,15 @@
         "test",
         "fake-Meta E2E on dev"
       ],
-      "review_status": "qa_007_fixed_awaiting_rereview",
+      "review_status": "qa_008_fixed_awaiting_rereview",
       "owner_approval_required": true,
       "order": 4,
       "owner_approved": "2026-12-17",
       "results": {
         "typecheck": "pass",
         "lint": "changed files clean (repo: known custom-worker.ts error)",
-        "unit_tests": "33 in src/lib/followups; suite 2199 pass; known failures: T-014, ai/usage (load-dependent, passes alone)",
-        "e2e": "fake-Meta E2E on dev: 33/33, repeated after the QA-007 fix; the 6 webhook-timing tests fail on 00cd5b0 and pass on the fix; dev verified clean",
+        "unit_tests": "follow-up 36 + replay 8; suite 2211 pass; known failures: T-014, ai/usage (load-dependent, passes alone)",
+        "e2e": "fake-Meta E2E on dev: 35/35 after the QA-008 fix; 3 of the new tests fail without the fix; dev verified clean",
         "not_tested": [
           "real Meta",
           "handset",
@@ -274,7 +274,7 @@
         "no UI; the runner claims for every account in one pass"
       ],
       "required_changes": [
-        "Independent re-review of the QA-007 fix (QA-008)"
+        "Independent re-review of the QA-008 fix (QA-009)"
       ],
       "blocker": "Independent QA.",
       "review_history": [
@@ -282,6 +282,12 @@
           "qa": "QA-007",
           "reviewer": "independent (relayed by owner)",
           "commit": "00cd5b0",
+          "verdict": "changes_required"
+        },
+        {
+          "qa": "QA-008",
+          "reviewer": "independent (relayed by owner)",
+          "commit": "dfa31aa",
           "verdict": "changes_required"
         }
       ]

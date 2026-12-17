@@ -14,7 +14,7 @@ import { assertNotProd, connect } from './db.mjs'
 import { encrypt } from '@/lib/whatsapp/encryption'
 import { productionDeps } from '@/lib/followups/deps'
 import { runFollowups, type PreparedSend } from '@/lib/followups/runner'
-import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
+import { applyMessageStatus, replayPendingMessageStatuses } from '@/lib/whatsapp/message-status-sync'
 
 const realFetch = globalThis.fetch
 const PHONE_ID = `E2E-FU-${Date.now()}`
@@ -442,6 +442,59 @@ describe('follow-up runner, fake Meta, dev database', () => {
       const after = await quota()
       expect(after.c).toBe(before.c)
       expect(after.r).toBe(before.r)
+    })
+
+    // QA-008: the replay's database errors come back as { error }, they are not thrown.
+    const flakyPendingDb = (failures: number) => {
+      const real = productionDeps().db
+      let left = failures
+      const broken = new Proxy({}, { get: (_t, k) => (k === 'then'
+        ? (resolve: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'injected' } }).then(resolve)
+        : () => broken) })
+      return new Proxy(real, { get(target, prop) {
+        if (prop === 'from') return (table: string) => (table === 'pending_message_statuses' && left-- > 0 ? broken : target.from(table))
+        const v = target[prop]
+        return typeof v === 'function' ? v.bind(target) : v
+      } })
+    }
+    const runWithDb = (db) => runFollowups({ ...productionDeps(db), sendTimeoutMs: 20_000 })
+
+    it('a returned error on the first replay is retried: delivered once, nothing resent or duplicated', async () => {
+      const before = await quota()
+      const j = await arm(); await makeDue(j.job)
+      metaHook = (w) => webhook(w, 'delivered').then(() => {})
+      const s = await runWithDb(flakyPendingDb(1))
+      expect(s).toMatchObject({ sent: 1, errors: [] })
+      const r = await settled(j.job)
+      expect(r.row).toMatchObject({ status: 'delivered', quota_reserved: false })
+      expect(r.rows).toEqual([{ status: 'delivered', n: '1' }])
+      expect(r.events).toEqual(['delivered'])
+      expect(r.parked).toBe(0)
+      expect((await quota()).c - before.c).toBe(1)
+      expect(metaCalls).toHaveLength(1)
+    })
+
+    it('a replay that keeps failing is reported, keeps the parked status, never resends, and a later replay completes it once', async () => {
+      const before = await quota()
+      const j = await arm(); await makeDue(j.job)
+      metaHook = (w) => webhook(w, 'delivered').then(() => {})
+      const s = await runWithDb(flakyPendingDb(2))
+      expect(s).toMatchObject({ sent: 1 })
+      expect(s.errors.join()).toContain('replay incomplete: early status lookup')
+      let r = await settled(j.job)
+      expect(r.row).toMatchObject({ status: 'sent', quota_reserved: true })
+      expect(r.parked).toBe(1)
+      await makeDue(j.job); await run(); await run()
+      expect(metaCalls).toHaveLength(1)
+
+      const wamid = r.row.message_id
+      expect((await replayPendingMessageStatuses(productionDeps().db, A, wamid)).failures).toEqual([])
+      await replayPendingMessageStatuses(productionDeps().db, A, wamid)
+      r = await settled(j.job)
+      expect(r.row).toMatchObject({ status: 'delivered', quota_reserved: false })
+      expect(r.events).toEqual(['delivered'])
+      expect(r.rows).toEqual([{ status: 'delivered', n: '1' }])
+      expect((await quota()).c - before.c).toBe(1)
     })
 
     it('a storage failure after Meta accepted: job stays sent and linked, nothing is resent; a lost reply cannot duplicate the row', async () => {

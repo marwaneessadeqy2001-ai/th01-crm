@@ -4,6 +4,7 @@ import {
   applyMessageStatus,
   applyPendingMessageStatuses,
   parseMessagePricing,
+  replayPendingMessageStatuses,
   type IncomingMessageStatus,
 } from './message-status-sync'
 
@@ -12,6 +13,8 @@ type Row = Record<string, unknown>
 function fakeDb(
   tables: Record<string, Row[]>,
   fail?: (table: string, patch: Row) => boolean,
+  // Returns a Supabase-style `{ error }` (nothing is thrown) for a whole read or delete.
+  failOp?: (table: string, kind: 'select' | 'update' | 'delete') => boolean,
 ) {
   const columnOf = (column: string) =>
     column === 'conversations.account_id' ? 'account_id' : column
@@ -61,7 +64,10 @@ function fakeDb(
         filters.push((row) => String(row[column]) < value)
         return builder
       },
-      then(resolve: (result: { data: Row[]; error: null | { message: string } }) => unknown) {
+      then(resolve: (result: { data: Row[] | null; error: null | { message: string } }) => unknown) {
+        if (failOp?.(table, action.kind)) {
+          return Promise.resolve({ data: null, error: { message: 'mock error' } }).then(resolve)
+        }
         if (action.kind === 'update' && fail?.(table, action.patch ?? {})) {
           return Promise.resolve({ data: [], error: { message: 'mock error' } }).then(resolve)
         }
@@ -375,5 +381,94 @@ describe('pricing write failures', () => {
     expect(tables.pending_message_statuses).toHaveLength(1)
     expect(await applyPendingMessageStatuses(fakeDb(tables), 'acc-1', 'wamid.1')).toHaveLength(1)
     expect(tables.pending_message_statuses).toHaveLength(0)
+  })
+})
+
+// QA-008: a replay must say whether it worked. A returned Supabase error is not "nothing to do".
+describe('replayPendingMessageStatuses', () => {
+  const parked = (over: Row = {}): Row => ({ account_id: 'acc-1', wamid: 'wamid.1', status: 'delivered', created_at: new Date().toISOString(), ...over })
+  const flag = { on: true }
+
+  it('nothing parked is a success, not a failure', async () => {
+    const r = await replayPendingMessageStatuses(fakeDb({ messages: [message()] }), 'acc-1', 'wamid.1')
+    expect(r).toEqual({ advanced: [], pending: 0, failures: [] })
+  })
+
+  it('applies a parked status once, clears it, and a repeat is a no-op', async () => {
+    const tables = { messages: [message()], pending_message_statuses: [parked()] }
+    const db = fakeDb(tables)
+    const r = await replayPendingMessageStatuses(db, 'acc-1', 'wamid.1')
+    expect(r).toMatchObject({ pending: 1, failures: [] })
+    expect(r.advanced).toHaveLength(1)
+    expect(tables.messages[0].status).toBe('delivered')
+    expect(tables.pending_message_statuses).toHaveLength(0)
+    expect(await replayPendingMessageStatuses(db, 'acc-1', 'wamid.1')).toEqual({ advanced: [], pending: 0, failures: [] })
+  })
+
+  it('a returned error on the parked-status lookup is reported, and the legacy wrapper still returns []', async () => {
+    const tables = { messages: [message()], pending_message_statuses: [parked()] }
+    const db = fakeDb(tables, undefined, (t, k) => t === 'pending_message_statuses' && k === 'select')
+    expect(await replayPendingMessageStatuses(db, 'acc-1', 'wamid.1')).toEqual({ advanced: [], pending: 0, failures: ['early status lookup'] })
+    expect(await applyPendingMessageStatuses(db, 'acc-1', 'wamid.1')).toEqual([])
+    expect(tables.messages[0].status).toBe('sent')
+  })
+
+  it('a returned error on the message lookup is reported and the parked status is kept', async () => {
+    const tables = { messages: [message()], pending_message_statuses: [parked()] }
+    const r = await replayPendingMessageStatuses(fakeDb(tables, undefined, (t, k) => t === 'messages' && k === 'select'), 'acc-1', 'wamid.1')
+    expect(r).toMatchObject({ pending: 1, advanced: [], failures: ['message lookup'] })
+    expect(tables.pending_message_statuses).toHaveLength(1)
+  })
+
+  it('parked statuses with no message row are reported, not silently dropped', async () => {
+    const tables = { messages: [], pending_message_statuses: [parked()] }
+    const r = await replayPendingMessageStatuses(fakeDb(tables), 'acc-1', 'wamid.1')
+    expect(r).toMatchObject({ pending: 1, failures: ['message not found'] })
+    expect(tables.pending_message_statuses).toHaveLength(1)
+  })
+
+  it('a returned error on the status write is reported, evidence is kept, and the repeat applies it exactly once', async () => {
+    const tables = { messages: [message()], pending_message_statuses: [parked()] }
+    const db = fakeDb(tables, (t, patch) => flag.on && t === 'messages' && 'status' in patch)
+    flag.on = true
+    const first = await replayPendingMessageStatuses(db, 'acc-1', 'wamid.1')
+    expect(first.failures).toContain('message status')
+    expect(first.advanced).toEqual([])
+    expect(tables.messages[0].status).toBe('sent')
+    expect(tables.pending_message_statuses).toHaveLength(1)
+    flag.on = false
+    const second = await replayPendingMessageStatuses(db, 'acc-1', 'wamid.1')
+    expect(second.failures).toEqual([])
+    expect(second.advanced).toHaveLength(1)
+    const third = await replayPendingMessageStatuses(db, 'acc-1', 'wamid.1')
+    expect(third).toEqual({ advanced: [], pending: 0, failures: [] })
+    expect(tables.messages[0].status).toBe('delivered')
+  })
+
+  it('a returned error while filling pricing is reported', async () => {
+    const pricingRow = parked({ status: 'read', pricing_subtype: 'free_tier' })
+    const tables = { messages: [message({ status: 'read' })], pending_message_statuses: [pricingRow] }
+    const r = await replayPendingMessageStatuses(fakeDb(tables, (t, patch) => t === 'messages' && 'pricing_subtype' in patch), 'acc-1', 'wamid.1')
+    expect(r.failures).toContain('message pricing')
+  })
+
+  it('a returned error while clearing applied statuses is reported; the repeat changes nothing', async () => {
+    const tables = { messages: [message()], pending_message_statuses: [parked()] }
+    flag.on = true
+    const db = fakeDb(tables, undefined, (t, k) => flag.on && t === 'pending_message_statuses' && k === 'delete')
+    const first = await replayPendingMessageStatuses(db, 'acc-1', 'wamid.1')
+    expect(first.advanced).toHaveLength(1)
+    expect(first.failures).toEqual(['clearing applied statuses'])
+    flag.on = false
+    const second = await replayPendingMessageStatuses(db, 'acc-1', 'wamid.1')
+    expect(second).toMatchObject({ advanced: [], pending: 1, failures: [] })
+    expect(tables.pending_message_statuses).toHaveLength(0)
+  })
+
+  it('never touches another account\'s message', async () => {
+    const tables = { messages: [message({ account_id: 'acc-2' })], pending_message_statuses: [parked()] }
+    const r = await replayPendingMessageStatuses(fakeDb(tables), 'acc-1', 'wamid.1')
+    expect(r.failures).toEqual(['message not found'])
+    expect(tables.messages[0].status).toBe('sent')
   })
 })

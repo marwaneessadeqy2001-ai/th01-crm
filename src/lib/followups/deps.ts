@@ -3,7 +3,7 @@ import { supabaseAdmin } from '@/lib/automations/admin-client'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { persistBotMessage, resolveEngineRecipient, sendWithPhoneVariants } from '@/lib/whatsapp/engine-send'
 import { sendTextMessage } from '@/lib/whatsapp/meta-api'
-import { applyPendingMessageStatuses } from '@/lib/whatsapp/message-status-sync'
+import { replayPendingMessageStatuses } from '@/lib/whatsapp/message-status-sync'
 import { firstName } from './core'
 import type { PreparedSend, RunnerDeps } from './runner'
 
@@ -51,8 +51,11 @@ export function productionDeps(db: SupabaseClient = supabaseAdmin()): RunnerDeps
           })
         },
         // Same replay the manual send path does: a delivered/read/failed webhook that beat the row.
+        // Throws when the replay was incomplete (database error, status not applied) so the
+        // runner retries it; "nothing parked" is a success. A repeat cannot duplicate anything.
         replay: async (wamid) => {
-          await applyPendingMessageStatuses(db, job.account_id, wamid)
+          const r = await replayPendingMessageStatuses(db, job.account_id, wamid)
+          if (r.failures.length) throw new Error(`replay incomplete: ${r.failures.join(', ')}`)
         },
       }
     },
