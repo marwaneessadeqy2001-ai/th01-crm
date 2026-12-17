@@ -14,6 +14,7 @@ import {
   type WaIdentity,
 } from '@/lib/whatsapp/wa-identity'
 import { findExistingContact, isUniqueViolation } from '@/lib/contacts/dedupe'
+import { processUserPreferences } from '@/lib/followups/user-preferences'
 import { reopenClosedConversation } from '@/lib/conversations/reopen'
 import { claimFirstInboundMessage } from '@/lib/conversations/first-inbound'
 import { captureReferralSource } from '@/lib/contacts/referral-source'
@@ -377,6 +378,20 @@ async function processWebhook(
           const summary = summarizeCoexistenceEvent(change.field, change.value as unknown)
           if (change.field === 'account_update') console.warn(`[webhook] coexistence ${summary}`)
           else console.info(`[webhook] coexistence ${summary} (not processed)`)
+        }
+        continue
+      }
+
+      // Customer stopped marketing messages: record a follow-up opt-out (never a resume). The account
+      // comes from the signed phone_number_id; nothing else in the payload picks the tenant.
+      if (change.field === 'user_preferences') {
+        const prefAccountId = await resolveAccountForPhoneNumber(
+          (change.value as { metadata?: { phone_number_id?: string } } | undefined)?.metadata?.phone_number_id,
+          signer
+        )
+        if (prefAccountId) {
+          const r = await processUserPreferences(supabaseAdmin(), prefAccountId, change.value as unknown)
+          if (r.failed > 0) console.error(`[webhook] user_preferences: ${r.failed} opt-out(s) could not be recorded`)
         }
         continue
       }

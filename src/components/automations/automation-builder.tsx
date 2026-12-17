@@ -23,6 +23,7 @@ import {
   UserCheck,
   PencilLine,
   Briefcase,
+  ClipboardCheck,
   Hourglass,
   GitBranch,
   Webhook,
@@ -131,6 +132,7 @@ const STEP_META: Record<AutomationStepType, StepMeta> = {
   assign_conversation: { label: "assign_conversation", icon: UserCheck, border: "border-l-primary" },
   update_contact_field: { label: "update_contact_field", icon: PencilLine, border: "border-l-primary" },
   create_deal: { label: "create_deal", icon: Briefcase, border: "border-l-primary" },
+  set_order_stage: { label: "set_order_stage", icon: ClipboardCheck, border: "border-l-primary" },
   wait: { label: "wait", icon: Hourglass, border: "border-l-border" },
   condition: { label: "condition", icon: GitBranch, border: "border-l-amber-500" },
   send_webhook: { label: "send_webhook", icon: Webhook, border: "border-l-primary" },
@@ -147,6 +149,7 @@ const ADDABLE_STEPS: AutomationStepType[] = [
   "assign_conversation",
   "update_contact_field",
   "create_deal",
+  "set_order_stage",
   "wait",
   "condition",
   "send_webhook",
@@ -210,6 +213,8 @@ function blankConfig(type: AutomationStepType): Record<string, unknown> {
       return { field: "name", value: "" }
     case "create_deal":
       return { pipeline_id: "", stage_id: "", title: "", value: 0 }
+    case "set_order_stage":
+      return { stage: "interested", product_id: "" }
     case "wait":
       return { amount: 1, unit: "hours" }
     case "condition":
@@ -240,6 +245,7 @@ interface AutomationResources {
   customFields: CustomField[]
   pipelines: PipelineOption[]
   stages: PipelineStageOption[]
+  products: { id: string; name: string }[]
 }
 
 interface PipelineOption {
@@ -261,6 +267,7 @@ const ResourcesContext = createContext<AutomationResources>({
   customFields: [],
   pipelines: [],
   stages: [],
+  products: [],
 })
 
 function useResources(): AutomationResources {
@@ -274,6 +281,7 @@ function ResourcesProvider({ children }: { children: ReactNode }) {
   const [customFields, setCustomFields] = useState<CustomField[]>([])
   const [pipelines, setPipelines] = useState<PipelineOption[]>([])
   const [stages, setStages] = useState<PipelineStageOption[]>([])
+  const [products, setProducts] = useState<{ id: string; name: string }[]>([])
 
   useEffect(() => {
     let cancelled = false
@@ -284,7 +292,7 @@ function ResourcesProvider({ children }: { children: ReactNode }) {
     // actually be sent (anything else 400s at send time), matching the
     // broadcast picker.
     void (async () => {
-      const [tagsRes, templatesRes, customFieldsRes, pipelinesRes, stagesRes] =
+      const [tagsRes, templatesRes, customFieldsRes, pipelinesRes, stagesRes, productsRes] =
         await Promise.all([
           supabase.from("tags").select("*").order("name"),
           supabase
@@ -298,6 +306,7 @@ function ResourcesProvider({ children }: { children: ReactNode }) {
             .from("pipeline_stages")
             .select("id, name, pipeline_id, position")
             .order("position"),
+          supabase.from("products").select("id, name").order("name"),
         ])
       if (cancelled) return
       setTags((tagsRes.data as TagRecord[] | null) ?? [])
@@ -305,6 +314,7 @@ function ResourcesProvider({ children }: { children: ReactNode }) {
       setCustomFields((customFieldsRes.data as CustomField[] | null) ?? [])
       setPipelines((pipelinesRes.data as PipelineOption[] | null) ?? [])
       setStages((stagesRes.data as PipelineStageOption[] | null) ?? [])
+      setProducts((productsRes.data as { id: string; name: string }[] | null) ?? [])
     })()
 
     // Members go through the API so we inherit its email-visibility
@@ -328,7 +338,7 @@ function ResourcesProvider({ children }: { children: ReactNode }) {
 
   return (
     <ResourcesContext.Provider
-      value={{ tags, members, templates, customFields, pipelines, stages }}
+      value={{ tags, members, templates, customFields, pipelines, stages, products }}
     >
       {children}
     </ResourcesContext.Provider>
@@ -369,6 +379,51 @@ function TagSelect({
       onChange={onChange}
       placeholder={t("tags.select")}
     />
+  )
+}
+
+/** Order stage + product for "Set order stage". Only stages an automation may set are offered. */
+const ORDER_STAGE_OPTIONS = ["interested", "preview_sent", "purchase_intent", "payment_info_sent", "proof_received"] as const
+
+function OrderStageFields({
+  cfg,
+  set,
+  t,
+}: {
+  cfg: Record<string, unknown>
+  set: (patch: Record<string, unknown>) => void
+  t: ReturnType<typeof useTranslations>
+}) {
+  const { products } = useResources()
+  const productId = (cfg.product_id as string) ?? ""
+  return (
+    <>
+      <FieldBlock label={t("config.orderStageLabel")}>
+        <select
+          value={(cfg.stage as string) ?? "interested"}
+          onChange={(e) => set({ stage: e.target.value })}
+          className={SELECT_CLASS}
+        >
+          {ORDER_STAGE_OPTIONS.map((s) => (
+            <option key={s} value={s}>
+              {t(`config.orderStages.${s}`)}
+            </option>
+          ))}
+        </select>
+      </FieldBlock>
+      <FieldBlock label={t("config.orderProductLabel")}>
+        <select value={productId} onChange={(e) => set({ product_id: e.target.value })} className={SELECT_CLASS}>
+          <option value="">{t("config.orderProductNone")}</option>
+          {productId && !products.some((p) => p.id === productId) && <option value={productId}>{productId}</option>}
+          {products.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </FieldBlock>
+      <p className="text-xs text-muted-foreground">{t("config.orderStageHint")}</p>
+    </>
   )
 }
 
@@ -1531,6 +1586,8 @@ function StepEditor({
           </FieldBlock>
         </>
       )
+    case "set_order_stage":
+      return <OrderStageFields cfg={cfg} set={set} t={t} />
     case "wait":
       return (
         <div className="grid grid-cols-2 gap-2">

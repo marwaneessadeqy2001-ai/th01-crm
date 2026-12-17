@@ -521,6 +521,7 @@ export type AutomationStepType =
   | 'assign_conversation'
   | 'update_contact_field'
   | 'create_deal'
+  | 'set_order_stage'
   | 'wait'
   | 'condition'
   | 'send_webhook'
@@ -620,6 +621,12 @@ export interface CreateDealStepConfig {
   value?: number;
 }
 
+/** Records an order stage; up to proof_received only (see AUTOMATION_ORDER_STAGES). */
+export interface SetOrderStageStepConfig {
+  stage: string;
+  product_id: string;
+}
+
 export interface WaitStepConfig {
   amount: number;
   unit: 'minutes' | 'hours' | 'days';
@@ -655,6 +662,7 @@ export type AutomationStepConfig =
   | AssignConversationStepConfig
   | UpdateContactFieldStepConfig
   | CreateDealStepConfig
+  | SetOrderStageStepConfig
   | WaitStepConfig
   | ConditionStepConfig
   | SendWebhookStepConfig

@@ -120,6 +120,16 @@ describe("validateStepsForActivation", () => {
     ]);
   });
 
+  it("set_order_stage needs a product and a stage up to proof_received", () => {
+    const paths = (config: Record<string, unknown>) =>
+      validateStepsForActivation([{ step_type: "set_order_stage", step_config: config }]).map((i) => i.path).sort();
+    expect(paths({})).toEqual(["steps[0].product_id", "steps[0].stage"]);
+    expect(paths({ stage: "proof_received", product_id: "p1" })).toEqual([]);
+    for (const stage of ["paid", "preparing", "delivered", "cancelled", "nope"]) {
+      expect(paths({ stage, product_id: "p1" })).toEqual(["steps[0].stage"]);
+    }
+  });
+
   it("validates send_buttons / send_list interactive payloads", () => {
     const good = validateStepsForActivation([
       {

@@ -196,3 +196,6 @@ No `/register`, deregistration, migration, routing change or Garean change happe
 - Upstream lint warnings (unused imports) untouched.
 
 - T-005 (pricing analytics reconciliation): code and mocked tests written; in independent review. Live verification items are listed in PROJECT_STATUS.md. Do not start T-006 before QA.
+
+- T-005 deferred by the owner (QA-012 findings unresolved, reconciliation disabled); mandatory before production release and final acceptance (T-008 depends on it).
+- T-006 (order-stage step, opt-out webhook): implemented, in independent review. T-007 (UI) may start after T-006 QA; it does not depend on T-005.

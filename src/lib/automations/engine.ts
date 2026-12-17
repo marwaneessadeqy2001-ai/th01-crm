@@ -16,6 +16,7 @@ import type {
   UpdateContactFieldStepConfig,
   WaitStepConfig,
   CreateDealStepConfig,
+  SetOrderStageStepConfig,
   AssignConversationStepConfig,
 } from '@/types'
 import { supabaseAdmin } from './admin-client'
@@ -38,6 +39,8 @@ import { getT } from '@/lib/i18n/translate'
 import { isWithinTimeWindow } from './time-of-day'
 
 /** Step errors land in automation_logs and are shown on the logs page. */
+import { applyOrderStageStep, OrderStageStepError } from './order-stage'
+
 const tErr = getT('LibErrors.engine')
 
 // ------------------------------------------------------------
@@ -1019,6 +1022,26 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
         status: 'open',
       })
       return 'deal created'
+    }
+
+    case 'set_order_stage': {
+      const cfg = step.step_config as SetOrderStageStepConfig
+      if (!args.contactId) throw new Error(tErr('needsContact', { step: 'set_order_stage' }))
+      // The conversation is optional context for a new order; a contact without one still works.
+      const conversationId = await resolveConversationId(args).catch(() => null)
+      try {
+        return await applyOrderStageStep(db, {
+          accountId: args.automation.account_id,
+          contactId: args.contactId,
+          conversationId,
+          stage: cfg.stage,
+          productId: cfg.product_id,
+          idempotencyKey: args.logId ? `automation:${args.logId}:${step.id}` : null,
+        })
+      } catch (err) {
+        if (err instanceof OrderStageStepError && err.code !== 'rpc_failed') throw new Error(tErr('orderStageNotAllowed'))
+        throw err
+      }
     }
 
     case 'send_webhook': {

@@ -307,7 +307,7 @@
       "title": "Meta pricing analytics reconciliation",
       "description": "Daily pricing_analytics job (whatsapp_business_management, FREE_CUSTOMER_SERVICE/SERVICE volume) calling quota_apply_reconciliation so shared-number follow-ups are not stuck at quota uncertain.",
       "priority": "medium",
-      "status": "review",
+      "status": "changes_required",
       "assigned_agent": "claude-code",
       "suggested_agent": "claude-code",
       "depends_on": [
@@ -331,7 +331,7 @@
         "test",
         "dev DB check"
       ],
-      "review_status": "qa_011_fixed_awaiting_rereview",
+      "review_status": "qa_012_changes_required_deferred_by_owner",
       "owner_approval_required": true,
       "order": 5,
       "results": {
@@ -339,26 +339,33 @@
         "not_run": "dev DB check of quota_apply_reconciliation; any live Meta call (both need owner approval)",
         "live_verification": "see PROJECT_STATUS.md T-005"
       },
-      "blocker": "Independent QA, then owner-approved read-only live verification.",
+      "blocker": "Deferred by owner. Resolve QA-012 findings (attach the reviewer report) before resuming; mandatory before production release and final acceptance. Reconciliation stays disabled (FOLLOWUP_RECONCILE_ENABLED unset).",
       "review_history": [
         {
           "qa": "QA-011",
           "reviewer": "independent (relayed by owner)",
           "commit": "0d0b07c",
           "verdict": "changes_required"
+        },
+        {
+          "qa": "QA-012",
+          "reviewer": "independent (relayed by owner)",
+          "commit": "0834f18",
+          "verdict": "changes_required (findings unresolved; deferred by owner; text not relayed)"
         }
-      ]
+      ],
+      "release_gate": true
     },
     {
       "id": "T-006",
       "title": "Remaining Phase 5.3 automation: order-stage step and opt-out webhook",
       "description": "Automation step Order stage calling order_write (bots capped at proof_received); user_preferences webhook (stop) calling followup_opt_out_set.",
       "priority": "medium",
-      "status": "pending",
-      "assigned_agent": null,
+      "status": "review",
+      "assigned_agent": "claude-code",
       "suggested_agent": "claude-code",
       "depends_on": [
-        "T-005"
+        "T-004"
       ],
       "acceptance_criteria": [
         "Bots cannot exceed proof_received",
@@ -376,9 +383,17 @@
         "lint",
         "test"
       ],
-      "review_status": "not_started",
+      "review_status": "awaiting_independent_qa",
       "owner_approval_required": false,
-      "order": 6
+      "order": 6,
+      "release_requires": [
+        "T-005"
+      ],
+      "results": {
+        "unit_tests": "order-stage 8, validate 1, user-preferences 8, webhook route 3 (all mocked)",
+        "not_run": "no real Meta call, no database call (order_write and followup_opt_out_set exercised through mocks only)"
+      },
+      "blocker": "Independent QA."
     },
     {
       "id": "T-007",
@@ -410,7 +425,10 @@
       ],
       "review_status": "not_started",
       "owner_approval_required": false,
-      "order": 7
+      "order": 7,
+      "release_requires": [
+        "T-005"
+      ]
     },
     {
       "id": "T-008",
@@ -421,7 +439,8 @@
       "assigned_agent": null,
       "suggested_agent": "chatgpt-work",
       "depends_on": [
-        "T-007"
+        "T-007",
+        "T-005"
       ],
       "acceptance_criteria": [
         "QA_REPORT verdict pass by a non-implementer",
@@ -440,7 +459,10 @@
       ],
       "review_status": "not_started",
       "owner_approval_required": true,
-      "order": 8
+      "order": 8,
+      "release_requires": [
+        "T-005"
+      ]
     },
     {
       "id": "T-009",

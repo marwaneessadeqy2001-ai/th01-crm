@@ -1,6 +1,7 @@
 import type { AutomationTriggerType } from '@/types'
 import { validateInteractivePayload } from '@/lib/whatsapp/interactive'
 import { getT } from '@/lib/i18n/translate'
+import { isAutomationOrderStage } from './order-stage'
 import { isValidTimeZone } from './time-of-day'
 
 const t = getT('Validation.automations')
@@ -109,6 +110,14 @@ function validateOne(step: StepLike, path: string, issues: ValidationIssue[]): v
       }
       if (!nonEmpty(c.title)) {
         issues.push({ path: `${path}.title`, message: t('titleRequired') })
+      }
+      break
+    case 'set_order_stage':
+      if (!isAutomationOrderStage(c.stage)) {
+        issues.push({ path: `${path}.stage`, message: t('orderStageInvalid') })
+      }
+      if (!nonEmpty(c.product_id)) {
+        issues.push({ path: `${path}.product_id`, message: t('orderProductRequired') })
       }
       break
     case 'wait':

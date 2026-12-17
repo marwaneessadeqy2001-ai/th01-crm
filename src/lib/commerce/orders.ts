@@ -17,6 +17,11 @@ export const ORDER_STAGES = [
 
 export type OrderStage = (typeof ORDER_STAGES)[number]
 
+/** What an automation step may set: up to proof_received. The database enforces the same cap. */
+export const AUTOMATION_ORDER_STAGES = ORDER_STAGES.slice(0, ORDER_STAGES.indexOf('proof_received') + 1) as readonly OrderStage[]
+
+export type AutomationOrderStage = OrderStage
+
 /** Stages a flow step can be set to record. Later ones need a person. */
 export const FLOW_ORDER_STAGES = ['preview_sent', 'purchase_intent', 'payment_info_sent'] as const
 

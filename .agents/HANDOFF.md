@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated: 2026-12-17 by Claude Code (T-005 implemented with mocked tests; in review).
+Last updated: 2026-12-17 by Claude Code (T-005 deferred by owner; T-006 implemented, in review).
 
 ## Git state at handoff
 - Branch `th01/setup-fixes`. Application baseline `b8aea83`. Reviewed coordination commits: `0be992f` (setup) and `81641c9ead4fe8559a48810ffc15f6e8d6b0b90e` (QA-000 correction, independently reviewed in QA-001). A later commit records QA-001; run `git log --oneline -4` for its hash (a file cannot contain its own commit hash).
@@ -44,3 +44,6 @@ None for T-003. ChatGPT Work: read-only access verified (QA-001), write/push unv
 
 ## T-005 (in review)
 Owner confirmed (from Meta's pricing page) free tier = free_customer_service/service/free_tier, regular after exhaustion; no migration 080. Implemented `reconcile.ts`, `reconcile-deps.ts`, `cron-pass.ts`, cron pass gated by `FOLLOWUP_RECONCILE_ENABLED`, 61 unit tests, all mocked. QA-011 (changes_required on 0d0b07c: coverage, decreased figure, immediate fail-closed) is recorded and fixed without a migration. Next action: independent re-review (record as QA-012); then owner decides the read-only live verification listed in PROJECT_STATUS.md and a dev check of the RPC. Do not start T-006.
+
+## T-005 deferred, T-006 in review (latest)
+Owner deferred T-005 (QA-012 changes_required, finding text not relayed: attach the reviewer report before resuming); reconciliation stays off (`FOLLOWUP_RECONCILE_ENABLED` unset), fail-closed preserved, no paid fallback. T-006 and T-007 no longer depend on T-005; T-008 (final acceptance) does. T-006 implemented: `set_order_stage` automation step (cap at proof_received, checked in app, validation, builder and SQL) and the `user_preferences` stop webhook (resume never clears). Next action: independent QA of T-006 (record as QA-013); then T-007 (UI) or resuming T-005 per the owner. No migration, nothing deployed, no real message.
