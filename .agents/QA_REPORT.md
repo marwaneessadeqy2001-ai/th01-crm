@@ -78,3 +78,8 @@ Scope: 078 to stay unchanged; 079 to be preserved unless a further defect is ide
 Not tested: no database execution.
 
 Implementer response (Claude Code, not a QA verdict): both findings confirmed and fixed in the commit after 09a3236; re-review pending. 079 and 078 unchanged.
+
+### QA-005 — T-003 SQL 079 scripts re-review — independent reviewer (relayed by the owner) — 2026-12-17 (transcribed by Claude Code)
+Commit reviewed: bfef8fe
+Verdict: **PASS**. Both QA-004 script findings resolved.
+Owner decision relayed with it: approval for the DEV-only transactional dry run of 079 only. No permanent apply, no concurrency run, no production, VPS, Garean or T-004.

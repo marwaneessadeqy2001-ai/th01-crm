@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated: 2026-12-17 by Claude Code (QA-004 script findings fixed; no database execution).
+Last updated: 2026-12-17 by Claude Code (QA-005 pass; dev dry run of 079 passed, rolled back).
 
 ## Git state at handoff
 - Branch `th01/setup-fixes`. Application baseline `b8aea83`. Reviewed coordination commits: `0be992f` (setup) and `81641c9ead4fe8559a48810ffc15f6e8d6b0b90e` (QA-000 correction, independently reviewed in QA-001). A later commit records QA-001; run `git log --oneline -4` for its hash (a file cannot contain its own commit hash).
@@ -19,8 +19,9 @@ None.
 
 ## Exact next action (resume here)
 State: T-003 is in `review`. TypeScript already passed (QA-003); do not redo it. `supabase/migrations/079_late_pricing.sql` is new and **has never run on any database**. 078 is unchanged.
-1. Independent re-review of the two scripts after QA-004 (`changes_required` on 09a3236; fixed, not yet re-verified). 079 itself is unchanged since 09a3236.
-2. Ask the owner to approve dev database execution. Then: dry run (rolled back), apply to dev, concurrency run (`scripts/followups-dev/README.md`). Needs `npm install --no-save pg`. Never production.
+1. ~~Re-review of the scripts~~ QA-005 PASS on bfef8fe.
+   DEV dry run of 079 done 2026-12-17: 29/29 PASS, rolled back, verified by a fresh read-only connection (dev still at 078, no 079 objects, no fixtures). RAISE WARNINGs were not captured by the script.
+2. Next needs separate owner approval: apply 079 to dev (`push-dev.mjs`, never production), then `concurrency-079.mjs`. Not run.
 3. Only with a passing verdict and passing dev runs: T-003 `done`.
 
 Review focus: trigger name order and the `-infinity` mask (078 must never count); `delivery_time_unknown` is permanent; `lock_timeout` covers only locks inside the function, and `statement_timeout` cancellation is not catchable; `auth.users` fixture insert in the dry run is unverified.
