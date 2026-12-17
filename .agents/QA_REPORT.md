@@ -83,3 +83,7 @@ Implementer response (Claude Code, not a QA verdict): both findings confirmed an
 Commit reviewed: bfef8fe
 Verdict: **PASS**. Both QA-004 script findings resolved.
 Owner decision relayed with it: approval for the DEV-only transactional dry run of 079 only. No permanent apply, no concurrency run, no production, VPS, Garean or T-004.
+
+### QA-006 — T-003 SQL 079 dev evidence — independent reviewer (relayed by the owner) — 2026-12-17 (transcribed by Claude Code)
+Evidence reviewed: dev dry run 29/29 (rolled back), apply of 079 to dev, concurrency 6/6 (commits 93ef84a and earlier).
+Verdict: **PASS**. T-003 closed. Owner decision relayed with it: push the pending checkpoints; T-004 approved.

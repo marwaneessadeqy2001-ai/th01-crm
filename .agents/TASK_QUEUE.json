@@ -128,7 +128,7 @@
       "title": "Phase 5.3: status webhook passes Meta pricing fields",
       "description": "Pass pricing.type/category/subtype/model and phone number in the status update patch and the parked-status path so pricing columns and the free-tier counter fill.",
       "priority": "high",
-      "status": "review",
+      "status": "done",
       "assigned_agent": "claude-code",
       "suggested_agent": "claude-code",
       "depends_on": [
@@ -160,7 +160,7 @@
         "npm run lint",
         "npm test"
       ],
-      "review_status": "sql_079_applied_dev_tests_pass_awaiting_independent_qa",
+      "review_status": "qa_006_pass",
       "owner_approval_required": false,
       "order": 3,
       "owner_approved": "2026-12-15 (Q-001)",
@@ -201,19 +201,21 @@
           "reviewer": "independent (relayed by owner)",
           "commit": "bfef8fe",
           "verdict": "pass (scripts)"
+        },
+        {
+          "qa": "QA-006",
+          "reviewer": "independent (relayed by owner)",
+          "verdict": "pass"
         }
       ],
-      "required_changes": [
-        "Independent QA of the dev evidence (QA-006)",
-        "Separate owner approval for production (078 + 079 together)"
-      ],
+      "required_changes": [],
       "non_blocking_limitations": [
         "If a transport error hides a commit that succeeded, that one message.status_updated fan-out is lost (never duplicated).",
         "No route-level test that broadcast/fan-out continue after a pricing failure (holds because nothing throws).",
         "On a database without 078, each priced status logs a failed pricing write (noise).",
         "Per-column pricing fill is not atomic and can combine evidence from different events (type from one, subtype from another)."
       ],
-      "blocker": "Independent QA."
+      "blocker": null
     },
     {
       "id": "T-004",
