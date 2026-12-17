@@ -31,11 +31,13 @@ export function reconcileDeps(db: SupabaseClient = supabaseAdmin()): ReconcileDe
     async listTargets() {
       const { data: settings, error } = await db.from('followup_settings')
         .select('account_id, timezone').eq('enabled', true).eq('quota_requires_reconciliation', true).limit(MAX_TARGETS)
-      if (error || !settings?.length) return []
+      if (error) throw new Error('settings read failed') // never "no accounts"
+      if (!settings?.length) return []
       const out: ReconcileTarget[] = []
       for (const s of settings) {
-        const { data: cfg } = await db.from('whatsapp_config').select('phone_number_id, waba_id, access_token, status')
+        const { data: cfg, error: cfgError } = await db.from('whatsapp_config').select('phone_number_id, waba_id, access_token, status')
           .eq('account_id', s.account_id as string).eq('status', 'connected').maybeSingle()
+        if (cfgError) throw new Error('config read failed')
         if (!cfg?.waba_id || !cfg.phone_number_id || !cfg.access_token) continue
         try {
           const t: ReconcileTarget = { accountId: s.account_id as string, phoneNumberId: cfg.phone_number_id as string, wabaId: cfg.waba_id as string, timezone: s.timezone as string }
@@ -52,9 +54,21 @@ export function reconcileDeps(db: SupabaseClient = supabaseAdmin()): ReconcileDe
     },
 
     async readQuota(t, period) {
-      const { data } = await db.from('messaging_quota').select('confirmed_free, reconciled_at')
+      const { data, error } = await db.from('messaging_quota').select('confirmed_free, meta_reported_free, reconciled_at')
         .eq('account_id', t.accountId).eq('phone_number_id', t.phoneNumberId).eq('period_start', period).maybeSingle()
-      return data ? { confirmed_free: data.confirmed_free as number, reconciled_at: (data.reconciled_at as string | null) ?? null } : null
+      if (error) throw new Error('quota read failed') // an error is never zero usage
+      return data ? {
+        confirmed_free: data.confirmed_free as number,
+        meta_reported_free: (data.meta_reported_free as number | null) ?? null,
+        reconciled_at: (data.reconciled_at as string | null) ?? null,
+      } : null
+    },
+
+    // One column, one phone and month, scoped by account. 078 then reads NULL as quota uncertain.
+    async invalidate(t, period) {
+      const { error } = await db.from('messaging_quota').update({ reconciled_at: null })
+        .eq('account_id', t.accountId).eq('phone_number_id', t.phoneNumberId).eq('period_start', period)
+      if (error) throw new Error('invalidate failed')
     },
 
     async fetchPage(t, req: AnalyticsRequest | { next: string }) {

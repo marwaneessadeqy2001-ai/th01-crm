@@ -10,6 +10,7 @@ import {
 import type { AutomationContext } from '@/lib/automations/engine'
 import { productionDeps } from '@/lib/followups/deps'
 import { runFollowups } from '@/lib/followups/runner'
+import { runCronPasses } from '@/lib/followups/cron-pass'
 import { runReconciliation } from '@/lib/followups/reconcile'
 import { reconcileDeps, reconcileEnabled } from '@/lib/followups/reconcile-deps'
 
@@ -45,17 +46,13 @@ export async function GET(request: Request) {
   const expired = await expireAwaitingReplies()
   const requeued = await requeueStalledExecutions()
 
-  // Smart follow-ups (migrations 078/079): one extra pass. Inert until an account turns
-  // follow-ups on, and a failure here must never stop the drain below.
-  const followups = await runFollowups(productionDeps()).catch((err: unknown) => ({
-    error: err instanceof Error ? err.message : String(err),
-  }))
-
-  // T-005: read-only pricing_analytics reconciliation. Off unless FOLLOWUP_RECONCILE_ENABLED=true; a
-  // failure leaves quota uncertain (fail closed) and never stops the drain below.
-  const reconciliation = reconcileEnabled()
-    ? await (async () => runReconciliation(reconcileDeps()))().catch(() => ({ error: 'reconciliation failed' }))
-    : undefined
+  // T-005 then T-004, in that order and guarded (see runCronPasses): reconciliation is read-only and
+  // off unless FOLLOWUP_RECONCILE_ENABLED=true; follow-ups are inert until an account turns them on.
+  // Neither may stop the drain below.
+  const { reconciliation, followups } = await runCronPasses({
+    reconcile: reconcileEnabled() ? () => runReconciliation(reconcileDeps()) : undefined,
+    followups: () => runFollowups(productionDeps()),
+  })
 
   const admin = supabaseAdmin()
   const { data: due, error } = await admin

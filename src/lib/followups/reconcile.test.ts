@@ -1,14 +1,16 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  FIRST_TIER_PERIOD, monthWindow, reconcileTarget, runReconciliation, verifyAnalytics,
-  type ReconcileDeps, type ReconcileTarget,
+  FIRST_TIER_PERIOD, MAX_REPORTING_LAG_SECONDS, monthWindow, reconcileTarget, runReconciliation, verifyAnalytics,
+  type QuotaState, type ReconcileDeps, type ReconcileTarget,
 } from './reconcile'
+import { runCronPasses } from './cron-pass'
 
 const TZ = 'America/Los_Angeles'
 const NOW = new Date('2026-11-10T12:00:00Z')
 const win = monthWindow(NOW, TZ)
 const T: ReconcileTarget = { accountId: 'acc-1', phoneNumberId: 'p1', wabaId: 'w1', timezone: TZ }
 const PHONE = '15550783881'
+const REQUEST_END = Math.floor(NOW.getTime() / 1000)
 
 const pt = (over: Record<string, unknown> = {}) => ({
   start: win.startEpoch, end: win.nextStartEpoch, phone_number: PHONE,
@@ -16,18 +18,20 @@ const pt = (over: Record<string, unknown> = {}) => ({
 })
 const page = (points: unknown[], next?: string) => ({ pricing_analytics: { data: [{ data_points: points }], ...(next ? { paging: { next } } : {}) } })
 
-function setup(pages: unknown[], opts: { quota?: { confirmed_free: number; reconciled_at: string | null } | null; display?: string | null } = {}) {
+function setup(pages: unknown[], opts: { quota?: Partial<QuotaState> | null; display?: string | null } = {}) {
   let i = 0
   const apply = vi.fn(async () => {})
+  const invalidate = vi.fn(async () => {})
   const fetchPage = vi.fn(async () => pages[Math.min(i++, pages.length - 1)])
   const deps: ReconcileDeps = {
     now: () => NOW,
     listTargets: async () => [T],
     displayNumber: async () => (opts.display === undefined ? PHONE : opts.display),
-    readQuota: async () => (opts.quota === undefined ? { confirmed_free: 10, reconciled_at: null } : opts.quota),
-    fetchPage, apply,
+    readQuota: async () => (opts.quota === undefined ? { confirmed_free: 10, meta_reported_free: null, reconciled_at: null }
+      : opts.quota === null ? null : { confirmed_free: 0, meta_reported_free: null, reconciled_at: null, ...opts.quota }),
+    fetchPage, apply, invalidate,
   }
-  return { deps, apply, fetchPage }
+  return { deps, apply, fetchPage, invalidate }
 }
 const NEXT = 'https://graph.facebook.com/v21.0/w1?after=abc'
 
@@ -51,7 +55,8 @@ describe('monthWindow (Meta resets at 12am Messaging-account time)', () => {
 })
 
 describe('verifyAnalytics', () => {
-  const ok = (points: unknown[], confirmed = 10) => verifyAnalytics(points, win, PHONE, confirmed)
+  const ok = (points: unknown[], confirmed = 10, previous: number | null = null, requestEnd = REQUEST_END) =>
+    verifyAnalytics(points, { win, displayNumber: PHONE, requestEnd, confirmedFree: confirmed, previousMetaFree: previous })
   it('accepts a complete month and excludes free-entry-point usage', () => {
     const r = ok([pt(), pt({ pricing_type: 'FREE_ENTRY_POINT', volume: 500 }), pt({ pricing_type: 'REGULAR', volume: 3 })])
     expect(r).toEqual({ freeServiceVolume: 40, rows: [
@@ -87,8 +92,29 @@ describe('verifyAnalytics', () => {
     expect(ok([pt({ volume: 9 })], 10)).toBe('stale_or_incomplete')
     expect(ok([pt({ volume: 10 })], 10)).toMatchObject({ freeServiceVolume: 10 })
   })
+  // QA-011 finding 1: complete reporting-period coverage
+  it('rejects a month point that covers only one second from the month start', () => {
+    expect(ok([pt({ end: win.startEpoch + 1 })])).toBe('incomplete_coverage')
+    expect(ok([pt({ end: win.startEpoch + 1 }), pt({ pricing_type: 'REGULAR', end: win.startEpoch + 1 })])).toBe('incomplete_coverage')
+  })
+  it('allows only the documented-assumption reporting lag', () => {
+    expect(ok([pt({ end: REQUEST_END - MAX_REPORTING_LAG_SECONDS })])).toMatchObject({ freeServiceVolume: 40 })
+    expect(ok([pt({ end: REQUEST_END - MAX_REPORTING_LAG_SECONDS - 1 })])).toBe('incomplete_coverage')
+    expect(ok([pt({ end: REQUEST_END })])).toMatchObject({ freeServiceVolume: 40 })
+  })
+  it('requires every row to cover the same period', () => {
+    expect(ok([pt({ end: REQUEST_END }), pt({ pricing_type: 'REGULAR', end: win.nextStartEpoch })])).toBe('inconsistent_coverage')
+  })
+  // QA-011 finding 2: unexplained decrease
+  it('rejects 80 free messages when Meta already reported 900', () => {
+    expect(ok([pt({ volume: 80 })], 10, 900)).toBe('decreased_free_volume')
+    expect(ok([pt({ volume: 900 })], 10, 900)).toMatchObject({ freeServiceVolume: 900 })
+    expect(ok([pt({ volume: 901 })], 10, 900)).toMatchObject({ freeServiceVolume: 901 })
+    expect(ok([pt({ volume: 0 })], 0, 0)).toMatchObject({ freeServiceVolume: 0 })
+  })
+
   it('accepts a phone written with formatting', () => {
-    expect(verifyAnalytics([pt({ phone_number: '+1 555-078-3881' })], win, PHONE, 0)).toMatchObject({ freeServiceVolume: 40 })
+    expect(ok([pt({ phone_number: '+1 555-078-3881' })], 0)).toMatchObject({ freeServiceVolume: 40 })
   })
 })
 
@@ -117,7 +143,7 @@ describe('reconcileTarget', () => {
     ['next not a url', [page([pt()], 'nope')], 'bad_paging'],
   ])('fails closed on %s and writes nothing', async (_n, pages, reason) => {
     const { deps, apply } = setup(pages)
-    expect(await reconcileTarget(T, deps)).toEqual({ status: 'failed', reason })
+    expect(await reconcileTarget(T, deps)).toMatchObject({ status: 'failed', reason, invalidated: true })
     expect(apply).not.toHaveBeenCalled()
   })
   it('follows pagination and merges pages', async () => {
@@ -131,21 +157,21 @@ describe('reconcileTarget', () => {
   })
   it('a duplicate across pages is rejected, not summed', async () => {
     const { deps, apply } = setup([page([pt()], NEXT), page([pt()])])
-    expect(await reconcileTarget(T, deps)).toEqual({ status: 'failed', reason: 'duplicate_row' })
+    expect(await reconcileTarget(T, deps)).toMatchObject({ status: 'failed', reason: 'duplicate_row' })
     expect(apply).not.toHaveBeenCalled()
   })
   it('a paging loop and an endless cursor stop', async () => {
     const same = setup([page([pt()], NEXT), page([pt({ pricing_type: 'REGULAR' })], NEXT)])
-    expect(await reconcileTarget(T, same.deps)).toEqual({ status: 'failed', reason: 'paging_loop' })
+    expect(await reconcileTarget(T, same.deps)).toMatchObject({ status: 'failed', reason: 'paging_loop' })
     let n = 0
     const endless = setup([])
     endless.deps.fetchPage = async () => page([pt({ pricing_category: `C${n}` })], `${NEXT}${n++}`)
-    expect(await reconcileTarget(T, endless.deps)).toEqual({ status: 'failed', reason: 'too_many_pages' })
+    expect(await reconcileTarget(T, endless.deps)).toMatchObject({ status: 'failed', reason: 'too_many_pages' })
     expect(endless.apply).not.toHaveBeenCalled()
   })
   it('does not refresh freshness from data that disagrees with our own count', async () => {
     const { deps, apply } = setup([page([pt({ volume: 3 })])], { quota: { confirmed_free: 20, reconciled_at: null } })
-    expect(await reconcileTarget(T, deps)).toEqual({ status: 'failed', reason: 'stale_or_incomplete' })
+    expect(await reconcileTarget(T, deps)).toMatchObject({ status: 'failed', reason: 'stale_or_incomplete' })
     expect(apply).not.toHaveBeenCalled()
   })
   it('skips months before the 1,000 tier existed and a recently reconciled month', async () => {
@@ -163,11 +189,103 @@ describe('reconcileTarget', () => {
   })
   it('fails closed without a display number or with a bad zone, calling Meta for neither', async () => {
     const a = setup([page([pt()])], { display: null })
-    expect(await reconcileTarget(T, a.deps)).toEqual({ status: 'failed', reason: 'display_number_unavailable' })
+    expect(await reconcileTarget(T, a.deps)).toMatchObject({ status: 'failed', reason: 'display_number_unavailable' })
     expect(a.fetchPage).not.toHaveBeenCalled()
     const b = setup([page([pt()])])
-    expect(await reconcileTarget({ ...T, timezone: 'Nope/Zone' }, b.deps)).toEqual({ status: 'failed', reason: 'unknown_timezone' })
+    expect(await reconcileTarget({ ...T, timezone: 'Nope/Zone' }, b.deps)).toMatchObject({ status: 'failed', reason: 'unknown_timezone' })
     expect(b.fetchPage).not.toHaveBeenCalled()
+  })
+})
+
+describe('QA-011: failures can no longer authorize follow-ups', () => {
+  const fresh = new Date(NOW.getTime() - 7 * 3600_000).toISOString() // old enough to re-check, still inside 078's 36 h
+
+  it('a one-second point is rejected, nothing is applied, and earlier evidence is cleared', async () => {
+    const { deps, apply, invalidate } = setup([page([pt({ end: win.startEpoch + 1 })])], { quota: { confirmed_free: 0, reconciled_at: fresh } })
+    expect(await reconcileTarget(T, deps)).toEqual({ status: 'failed', reason: 'incomplete_coverage', invalidated: true })
+    expect(apply).not.toHaveBeenCalled()
+    expect(invalidate).toHaveBeenCalledWith(T, '2026-11-01')
+  })
+  it('80 after 900 is rejected, freshness is not refreshed, evidence is cleared', async () => {
+    const { deps, apply, invalidate } = setup([page([pt({ volume: 80 })])], { quota: { confirmed_free: 5, meta_reported_free: 900, reconciled_at: fresh } })
+    expect(await reconcileTarget(T, deps)).toEqual({ status: 'failed', reason: 'decreased_free_volume', invalidated: true })
+    expect(apply).not.toHaveBeenCalled()
+    expect(invalidate).toHaveBeenCalledTimes(1)
+  })
+  it('a quota read error is a failure, never zero usage: Meta is not even asked', async () => {
+    const { deps, apply, fetchPage, invalidate } = setup([page([pt()])])
+    deps.readQuota = async () => { throw new Error('quota read failed') }
+    expect(await reconcileTarget(T, deps)).toEqual({ status: 'failed', reason: 'quota_read_failed', invalidated: true })
+    expect(fetchPage).not.toHaveBeenCalled()
+    expect(apply).not.toHaveBeenCalled()
+    expect(invalidate).toHaveBeenCalledTimes(1)
+  })
+  it.each([
+    ['a Graph error', (d: ReconcileDeps) => { d.fetchPage = async () => { throw new Error('Graph 500') } }],
+    ['a failed apply', (d: ReconcileDeps) => { d.apply = async () => { throw new Error('apply failed') } }],
+    ['an unreadable display number', (d: ReconcileDeps) => { d.displayNumber = async () => null }],
+  ])('%s also clears earlier evidence', async (_n, tweak) => {
+    const { deps, invalidate } = setup([page([pt()])], { quota: { confirmed_free: 0, reconciled_at: fresh } })
+    tweak(deps)
+    const o = await reconcileTarget(T, deps)
+    expect(o).toMatchObject({ status: 'failed', invalidated: true })
+    expect(invalidate).toHaveBeenCalledTimes(1)
+  })
+  it('success and a fresh skip never clear evidence', async () => {
+    const ok = setup([page([pt()])])
+    await reconcileTarget(T, ok.deps)
+    expect(ok.invalidate).not.toHaveBeenCalled()
+    const skip = setup([page([pt()])], { quota: { reconciled_at: new Date(NOW.getTime() - 3600_000).toISOString() } })
+    await reconcileTarget(T, skip.deps)
+    expect(skip.invalidate).not.toHaveBeenCalled()
+  })
+  it('a failure that cannot be cleared makes the pass blocking; clearing is idempotent otherwise', async () => {
+    const bad = setup([page([pt({ volume: 0 })])], { quota: { confirmed_free: 5, reconciled_at: fresh } })
+    bad.deps.invalidate = async () => { throw new Error('invalidate failed') }
+    const s = await runReconciliation(bad.deps)
+    expect(s.blocking).toBe(true)
+    expect(s.results[0].outcome).toMatchObject({ status: 'failed', invalidated: false })
+    const good = setup([page([pt({ volume: 0 })])], { quota: { confirmed_free: 5, reconciled_at: fresh } })
+    expect((await runReconciliation(good.deps)).blocking).toBe(false)
+    expect((await runReconciliation(good.deps)).blocking).toBe(false)
+  })
+  it('an unknown zone, or targets that cannot be listed, are blocking', async () => {
+    const z = setup([page([pt()])]); z.deps.listTargets = async () => [{ ...T, timezone: 'Nope/Zone' }]
+    expect((await runReconciliation(z.deps)).blocking).toBe(true)
+    const l = setup([page([pt()])]); l.deps.listTargets = async () => { throw new Error('db down') }
+    expect(await runReconciliation(l.deps)).toMatchObject({ blocking: true, error: 'list_targets_failed', applied: 0 })
+  })
+  it('only the failing account is cleared', async () => {
+    const t2: ReconcileTarget = { accountId: 'acc-2', phoneNumberId: 'p2', wabaId: 'w2', timezone: TZ }
+    const { deps, invalidate } = setup([page([pt()])])
+    deps.listTargets = async () => [T, t2]
+    deps.fetchPage = async (t) => (t.accountId === 'acc-2' ? page([pt({ end: win.startEpoch + 1 })]) : page([pt()]))
+    const s = await runReconciliation(deps)
+    expect(s).toMatchObject({ applied: 1, failed: 1, blocking: false })
+    expect(invalidate).toHaveBeenCalledTimes(1)
+    expect(invalidate).toHaveBeenCalledWith(t2, '2026-11-01')
+  })
+})
+
+describe('runCronPasses: reconciliation first, follow-ups only when evidence is safe', () => {
+  const summary = (blocking: boolean) => ({ applied: 0, skipped: 0, failed: blocking ? 1 : 0, blocking, results: [] })
+  it('runs reconciliation before follow-ups', async () => {
+    const order: string[] = []
+    await runCronPasses({
+      reconcile: async () => { order.push('reconcile'); return summary(false) },
+      followups: async () => { order.push('followups'); return { sent: 0 } },
+    })
+    expect(order).toEqual(['reconcile', 'followups'])
+  })
+  it('skips follow-ups when evidence could not be cleared, or the pass crashed', async () => {
+    const followups = vi.fn(async () => ({ sent: 1 }))
+    expect((await runCronPasses({ reconcile: async () => summary(true), followups })).followups).toEqual({ skipped: 'quota_reconciliation_unsafe' })
+    expect((await runCronPasses({ reconcile: async () => { throw new Error('x') }, followups })).followups).toEqual({ skipped: 'quota_reconciliation_unsafe' })
+    expect(followups).not.toHaveBeenCalled()
+  })
+  it('runs follow-ups when reconciliation is off, and a follow-up error is contained', async () => {
+    expect((await runCronPasses({ followups: async () => ({ sent: 2 }) })).followups).toEqual({ sent: 2 })
+    expect((await runCronPasses({ followups: async () => { throw new Error('boom') } })).followups).toEqual({ error: 'boom' })
   })
 })
 
@@ -180,6 +298,7 @@ describe('runReconciliation', () => {
       now: () => NOW, listTargets: async () => [T, t2, t3],
       displayNumber: async () => PHONE,
       readQuota: async () => null,
+      invalidate: async () => {},
       fetchPage: async (t) => { if (t.accountId === 'acc-2') throw new Error('Graph 500 secret-token'); return page([pt()]) },
       apply,
     }
@@ -187,7 +306,7 @@ describe('runReconciliation', () => {
     expect(s).toMatchObject({ applied: 2, failed: 1, skipped: 0 })
     expect(apply.mock.calls.map((c) => (c as unknown[])[0])).toEqual([T, t3])
     expect(JSON.stringify(s)).not.toContain('secret-token')
-    expect(s.results[1].outcome).toEqual({ status: 'failed', reason: 'error' })
+    expect(s.results[1].outcome).toEqual({ status: 'failed', reason: 'error', invalidated: true })
   })
   it('a failed RPC is a failure, never a refresh', async () => {
     const { deps } = setup([page([pt()])])

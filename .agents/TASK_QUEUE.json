@@ -331,15 +331,23 @@
         "test",
         "dev DB check"
       ],
-      "review_status": "awaiting_independent_qa",
+      "review_status": "qa_011_fixed_awaiting_rereview",
       "owner_approval_required": true,
       "order": 5,
       "results": {
-        "unit_tests": "44 mocked tests (reconcile.test.ts); typecheck and lint clean",
+        "unit_tests": "61 mocked tests (reconcile.test.ts); typecheck and lint clean",
         "not_run": "dev DB check of quota_apply_reconciliation; any live Meta call (both need owner approval)",
         "live_verification": "see PROJECT_STATUS.md T-005"
       },
-      "blocker": "Independent QA, then owner-approved read-only live verification."
+      "blocker": "Independent QA, then owner-approved read-only live verification.",
+      "review_history": [
+        {
+          "qa": "QA-011",
+          "reviewer": "independent (relayed by owner)",
+          "commit": "0d0b07c",
+          "verdict": "changes_required"
+        }
+      ]
     },
     {
       "id": "T-006",
