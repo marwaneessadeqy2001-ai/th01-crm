@@ -423,19 +423,20 @@
         "test",
         "visual check at three widths"
       ],
-      "review_status": "awaiting_independent_qa",
+      "review_status": "awaiting_independent_qa (QA-015)",
       "owner_approval_required": false,
       "order": 7,
       "release_requires": [
         "T-005"
       ],
-      "progress_note": "Implementation and responsive check complete; awaiting independent review.",
+      "progress_note": "QA-014 changes_required fixed; awaiting QA-015.",
       "results": {
         "checks": "tsc clean; eslint clean on changed paths; npm test 2311 pass, 1 known fail (T-014); ui-model 17 tests",
         "visual": "320 and 375, LTR and RTL, full and empty data, 6 views: 48 combinations, no horizontal overflow (CDP emulation); see QA_REPORT QA-013 implementer block",
-        "not_run": "React component tests; Arabic shaping; real data/device; handset"
+        "not_run": "React component tests; Arabic shaping; real data/device; handset",
+        "qa014_fix": "4 findings fixed; 22 regression tests in ui-model.test.ts; tsc, eslint clean; npm test 2326 pass, 1 known fail (T-014)"
       },
-      "blocker": "Independent QA."
+      "blocker": "Independent QA (QA-015) of the QA-014 fixes."
     },
     {
       "id": "T-008",

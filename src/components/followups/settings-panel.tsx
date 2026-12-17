@@ -7,30 +7,11 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { parseKeywords, planSettingsSave, validateSettings, type SettingsIssue } from '@/lib/followups/ui-model'
 import type { FollowupSettings } from './types'
-
-function validTimeZone(tz: string) {
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: tz })
-    return /^[A-Za-z0-9_+/-]{1,64}$/.test(tz)
-  } catch {
-    return false
-  }
-}
 
 const hhmm = (v: string | null) => (v ? v.slice(0, 5) : '')
 const int = (v: string) => (v.trim() === '' ? Number.NaN : Number(v))
-
-export function validateSettings(s: FollowupSettings): string[] {
-  const bad: string[] = []
-  if (!(s.window_cutoff_minutes >= 60 && s.window_cutoff_minutes <= 1380)) bad.push('window')
-  if (!(Number.isInteger(s.max_followups_per_order) && s.max_followups_per_order >= 0 && s.max_followups_per_order <= 10)) bad.push('max')
-  if (!(s.min_gap_minutes >= 0 && s.min_gap_minutes <= 1380)) bad.push('gap')
-  if (!(Number.isInteger(s.quota_safety_margin) && s.quota_safety_margin >= 0)) bad.push('margin')
-  if ((s.quiet_start === null) !== (s.quiet_end === null)) bad.push('quiet')
-  if (!validTimeZone(s.timezone)) bad.push('timezone')
-  return bad
-}
 
 /**
  * Global switches. Follow-ups are OFF by default and only a person turns them on, after reading what
@@ -46,17 +27,28 @@ export function SettingsPanel({
 }) {
   const t = useTranslations('Followups.settings')
   const [draft, setDraft] = useState(value)
+  const [kwText, setKwText] = useState(() => value.optout_keywords.join(', '))
   const [confirming, setConfirming] = useState(false)
+  const [blocked, setBlocked] = useState<SettingsIssue[]>([])
   const set = (patch: Partial<FollowupSettings>) => setDraft((d) => ({ ...d, ...patch }))
   const invalid = validateSettings(draft)
-  const dirty = JSON.stringify(draft) !== JSON.stringify(value)
+  // The switch is the only thing that changes `enabled`, so it is not part of "unsaved edits".
+  const dirty = JSON.stringify({ ...draft, enabled: false }) !== JSON.stringify({ ...value, enabled: false })
   const quiet = draft.quiet_start !== null
 
   const toggleEnabled = (on: boolean) => {
-    if (on) setConfirming(true)
-    else onSave({ ...draft, enabled: false }) // turning off never needs a confirmation
+    if (!on) {
+      // Turning off never needs a confirmation and saves only the stored settings with enabled=false.
+      const plan = planSettingsSave(value, draft, 'disable')
+      if (plan.ok) onSave(plan.next)
+      return
+    }
+    const plan = planSettingsSave(value, draft, 'enable')
+    if (!plan.ok) { setBlocked(plan.issues); return } // never activate on invalid settings
+    setBlocked([])
+    setConfirming(true)
   }
-  const err = (k: string) => invalid.includes(k) && <p className="text-xs text-destructive" role="alert">{t(`errors.${k}`)}</p>
+  const err = (k: string) => invalid.includes(k as SettingsIssue) && <p className="text-xs text-destructive" role="alert">{t(`errors.${k}`)}</p>
 
   return (
     <div className="space-y-5">
@@ -72,6 +64,8 @@ export function SettingsPanel({
           aria-label={t('enableTitle')}
         />
       </div>
+
+      {blocked.length > 0 && <p className="text-sm text-destructive" role="alert">{t('fixBeforeEnable')}</p>}
 
       <fieldset disabled={!canEdit} className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
@@ -132,9 +126,10 @@ export function SettingsPanel({
 
         <div className="space-y-1.5 sm:col-span-2">
           <Label htmlFor="fu-kw">{t('optOutWords')}</Label>
-          <Input id="fu-kw" dir="auto" value={draft.optout_keywords.join(', ')}
-            onChange={(e) => set({ optout_keywords: e.target.value.split(',').map((w) => w.trim()).filter(Boolean) })} />
+          <Input id="fu-kw" dir="auto" value={kwText}
+            onChange={(e) => { setKwText(e.target.value); set({ optout_keywords: parseKeywords(e.target.value) }) }} />
           <p className="text-xs text-muted-foreground">{t('optOutWordsHelp')}</p>
+          {err('keywords')}
         </div>
       </fieldset>
 
@@ -145,11 +140,11 @@ export function SettingsPanel({
 
       {canEdit && (
         <div className="flex flex-wrap items-center gap-3">
-          <Button disabled={!dirty || invalid.length > 0 || saving} onClick={() => onSave(draft)}>
+          <Button disabled={!dirty || invalid.length > 0 || saving} onClick={() => { const plan = planSettingsSave(value, draft, 'save'); if (plan.ok) onSave(plan.next) }}>
             {saving && <Loader2 className="animate-spin" aria-hidden />}
             {t('save')}
           </Button>
-          {dirty && <Button variant="ghost" onClick={() => setDraft(value)}>{t('discard')}</Button>}
+          {dirty && <Button variant="ghost" onClick={() => { setDraft(value); setKwText(value.optout_keywords.join(', ')); setBlocked([]) }}>{t('discard')}</Button>}
         </div>
       )}
       {!canEdit && <p className="text-sm text-muted-foreground">{t('adminOnly')}</p>}
@@ -167,7 +162,12 @@ export function SettingsPanel({
           </ul>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirming(false)}>{t('confirmCancel')}</Button>
-            <Button onClick={() => { setConfirming(false); onSave({ ...draft, enabled: true }) }}>{t('confirmEnable')}</Button>
+            <Button onClick={() => {
+              setConfirming(false)
+              const plan = planSettingsSave(value, draft, 'enable')
+              if (plan.ok) onSave(plan.next)
+              else setBlocked(plan.issues)
+            }}>{t('confirmEnable')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

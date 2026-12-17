@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
 import { createClient } from '@/lib/supabase/client'
+import { rpcOutcome } from '@/lib/followups/ui-model'
 import { JobCard, ReasonText, useDateTime } from './job-card'
 import type { FollowupEvent, FollowupJob } from './types'
 
@@ -33,12 +34,15 @@ export function OrderFollowups({ orderId, canAct }: { orderId: string; canAct: b
 
   useEffect(() => { void Promise.resolve().then(load) }, [load])
 
-  const act = async (fn: () => PromiseLike<{ error: unknown }>, id: string, ok: string) => {
+  const act = async (fn: () => PromiseLike<{ data?: unknown; error: unknown }>, id: string, ok: string) => {
     setBusy(id)
-    const { error } = await fn()
+    const res = await fn()
     setBusy(null)
-    if (error) { toast.error(t('failed')); return }
-    toast.success(ok)
+    const outcome = rpcOutcome(res)
+    if (outcome === 'error') { toast.error(t('failed')); return }
+    // false = nothing changed (the follow-up had already moved on): never a success message, refresh instead.
+    if (outcome === 'stale') toast.error(t('alreadyChanged'))
+    else toast.success(ok)
     await load()
   }
 

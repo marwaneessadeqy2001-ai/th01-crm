@@ -3257,7 +3257,8 @@
       "saveFailed": "No se pudo guardar. No se cambió nada.",
       "loadFailed": "No se pudieron cargar los seguimientos",
       "loadFailedHelp": "Tus datos están a salvo. Revisa tu conexión e inténtalo de nuevo.",
-      "retry": "Reintentar"
+      "retry": "Reintentar",
+      "alreadyChanged": "Esto ya estaba gestionado. La lista se ha actualizado."
     },
     "quota": {
       "title": "Cuota gratuita y entrega",
@@ -3376,7 +3377,8 @@
       "loadFailed": "No se pudieron cargar los seguimientos.",
       "failed": "No se pudo actualizar el seguimiento.",
       "cancelled": "Seguimiento cancelado",
-      "resolved": "Gracias, registrado"
+      "resolved": "Gracias, registrado",
+      "alreadyChanged": "Esto ya estaba gestionado. La lista se ha actualizado."
     },
     "activity": {
       "recent": "Mostrando los últimos {count} seguimientos.",
@@ -3498,8 +3500,10 @@
         "gap": "Introduce de 0 a 1380 minutos.",
         "margin": "Introduce un número entero, 0 o más.",
         "quiet": "Define el inicio y el fin.",
-        "timezone": "Introduce una zona horaria válida, como Africa/Casablanca."
-      }
+        "timezone": "Introduce una zona horaria válida, como Africa/Casablanca.",
+        "keywords": "Escribe al menos una palabra de baja."
+      },
+      "fixBeforeEnable": "Corrige los ajustes marcados antes de activar los seguimientos."
     }
   }
 }

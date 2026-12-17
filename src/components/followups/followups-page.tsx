@@ -7,24 +7,12 @@ import { toast } from 'sonner'
 
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/hooks/use-auth'
-import { draftToRow, hasExampleMarker, rowToDraft, type RuleDraft } from '@/lib/followups/ui-model'
+import { BASE_SETTINGS, draftToRow, hasExampleMarker, rowToDraft, rpcOutcome, selectCurrentQuota, validateSettings, type RuleDraft } from '@/lib/followups/ui-model'
 import { Button } from '@/components/ui/button'
 import { FollowupsView } from './followups-view'
 import type { FollowupJob, FollowupRule, FollowupSettings, FollowupTask, Option, QuotaRecord } from './types'
 
-export const DEFAULT_SETTINGS: FollowupSettings = {
-  enabled: false,
-  window_cutoff_minutes: 1380,
-  max_followups_per_order: 2,
-  min_gap_minutes: 60,
-  quiet_start: null,
-  quiet_end: null,
-  timezone: 'UTC',
-  quota_safety_margin: 50,
-  quota_requires_reconciliation: true,
-  quota_max_reconcile_age_hours: 36,
-  optout_keywords: [],
-}
+export const DEFAULT_SETTINGS: FollowupSettings = BASE_SETTINGS
 
 const SETTINGS_COLUMNS = Object.keys(DEFAULT_SETTINGS).join(', ')
 const JOB_COLUMNS =
@@ -68,14 +56,14 @@ export function FollowupsPage() {
       return
     }
     const [settings, rules, jobs, tasks, quota, products, tags] = res
-    const thisMonth = (quota.data ?? []) as unknown as QuotaRecord[]
-    const latest = thisMonth.length ? thisMonth[0].period_start : null
+    const merged = { ...DEFAULT_SETTINGS, ...((settings.data as unknown as Partial<FollowupSettings> | null) ?? {}) }
     setData({
-      settings: { ...DEFAULT_SETTINGS, ...((settings.data as unknown as Partial<FollowupSettings> | null) ?? {}) },
+      settings: merged,
       rules: (rules.data ?? []) as unknown as FollowupRule[],
       jobs: (jobs.data ?? []) as unknown as FollowupJob[],
       tasks: (tasks.data ?? []) as unknown as FollowupTask[],
-      quota: latest ? thisMonth.filter((q) => q.period_start === latest) : [],
+      // Current month in the account time zone only; no row means "no evidence", never last month's.
+      quota: selectCurrentQuota((quota.data ?? []) as unknown as QuotaRecord[], new Date(), merged.timezone),
       products: (products.data ?? []) as Option[],
       tags: (tags.data ?? []) as Option[],
     })
@@ -86,10 +74,16 @@ export function FollowupsPage() {
     void Promise.resolve().then(load)
   }, [load])
 
-  const run = useCallback(async (fn: () => PromiseLike<{ error: { message: string } | null }>, ok?: string): Promise<boolean> => {
-    const { error } = await fn()
-    if (error) {
+  const run = useCallback(async (fn: () => PromiseLike<{ data?: unknown; error: { message: string } | null }>, ok?: string, boolResult = false): Promise<boolean> => {
+    const res = await fn()
+    if (res.error) {
       toast.error(t('errors.saveFailed'))
+      return false
+    }
+    if (boolResult && rpcOutcome(res) !== 'ok') {
+      // The database changed nothing (already handled elsewhere): no success message, show fresh data.
+      toast.error(t('errors.alreadyChanged'))
+      await load()
       return false
     }
     if (ok) toast.success(ok)
@@ -101,8 +95,9 @@ export function FollowupsPage() {
     const db = createClient()
     return {
       async onSaveSettings(s: FollowupSettings) {
-        setSaving(true)
         // Only an explicit action reaches here: nothing activates follow-ups on its own.
+        if (s.enabled && validateSettings(s).length) { toast.error(t('errors.saveFailed')); return }
+        setSaving(true)
         await run(() => db.from('followup_settings').upsert({ ...s, account_id: accountId }, { onConflict: 'account_id' }), t('saved'))
         setSaving(false)
       },
@@ -132,17 +127,17 @@ export function FollowupsPage() {
       },
       async onCancelJob(id: string) {
         setBusyId(id)
-        await run(() => db.rpc('followup_cancel_job', { p_job: id, p_reason: 'cancelled_by_staff' }) as unknown as PromiseLike<{ error: { message: string } | null }>, t('jobs.cancelled'))
+        await run(() => db.rpc('followup_cancel_job', { p_job: id, p_reason: 'cancelled_by_staff' }) as unknown as PromiseLike<{ data?: unknown; error: { message: string } | null }>, t('jobs.cancelled'), true)
         setBusyId(null)
       },
       async onResolveJob(id: string, wasSent: boolean) {
         setBusyId(id)
-        await run(() => db.rpc('followup_resolve_unknown', { p_job: id, p_was_sent: wasSent }) as unknown as PromiseLike<{ error: { message: string } | null }>, t('jobs.resolved'))
+        await run(() => db.rpc('followup_resolve_unknown', { p_job: id, p_was_sent: wasSent }) as unknown as PromiseLike<{ data?: unknown; error: { message: string } | null }>, t('jobs.resolved'), true)
         setBusyId(null)
       },
       async onCompleteTask(id: string, status: 'done' | 'dismissed', note: string) {
         setBusyId(id)
-        await run(() => db.rpc('followup_task_complete', { p_task: id, p_status: status, p_note: note.trim() || null }) as unknown as PromiseLike<{ error: { message: string } | null }>)
+        await run(() => db.rpc('followup_task_complete', { p_task: id, p_status: status, p_note: note.trim() || null }) as unknown as PromiseLike<{ data?: unknown; error: { message: string } | null }>, undefined, true)
         setBusyId(null)
       },
     }

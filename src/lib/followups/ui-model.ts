@@ -205,3 +205,113 @@ export function quotaState(
   if (remaining < 1) return { state: 'exhausted', used, remaining }
   return { state: 'ok', used, remaining }
 }
+
+// ---- settings ---------------------------------------------------------------------------
+
+/** Same list as the column default in migration 078. A first save must never replace it with less. */
+export const DEFAULT_OPTOUT_KEYWORDS: readonly string[] = ['stop', 'unsubscribe', 'arret', 'arrêt', 'توقف', 'وقف', 'ايقاف', 'إيقاف']
+
+/** Comma-separated text (Latin or Arabic comma) to a clean keyword list: trimmed, no blanks, no repeats. */
+export function parseKeywords(text: string): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const part of text.split(/[,،]/)) {
+    const w = part.trim()
+    const key = w.toLowerCase()
+    if (w && !seen.has(key)) { seen.add(key); out.push(w) }
+  }
+  return out
+}
+
+/** Values shown before a settings row exists. Must equal the column defaults of migration 078 (tested). */
+export const BASE_SETTINGS = {
+  enabled: false,
+  window_cutoff_minutes: 1380,
+  max_followups_per_order: 2,
+  min_gap_minutes: 60,
+  quiet_start: null as string | null,
+  quiet_end: null as string | null,
+  timezone: 'UTC',
+  quota_safety_margin: 50,
+  quota_requires_reconciliation: true,
+  quota_max_reconcile_age_hours: 36,
+  optout_keywords: [...DEFAULT_OPTOUT_KEYWORDS],
+}
+
+export interface SettingsFields {
+  enabled: boolean
+  window_cutoff_minutes: number
+  max_followups_per_order: number
+  min_gap_minutes: number
+  quiet_start: string | null
+  quiet_end: string | null
+  timezone: string
+  quota_safety_margin: number
+  optout_keywords: string[]
+}
+
+export function validTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: tz })
+    return /^[A-Za-z0-9_+/-]{1,64}$/.test(tz)
+  } catch {
+    return false
+  }
+}
+
+export type SettingsIssue = 'window' | 'max' | 'gap' | 'margin' | 'quiet' | 'timezone' | 'keywords'
+
+export function validateSettings(s: SettingsFields): SettingsIssue[] {
+  const bad: SettingsIssue[] = []
+  if (!(s.window_cutoff_minutes >= 60 && s.window_cutoff_minutes <= 1380)) bad.push('window')
+  if (!(Number.isInteger(s.max_followups_per_order) && s.max_followups_per_order >= 0 && s.max_followups_per_order <= 10)) bad.push('max')
+  if (!(s.min_gap_minutes >= 0 && s.min_gap_minutes <= 1380)) bad.push('gap')
+  if (!(Number.isInteger(s.quota_safety_margin) && s.quota_safety_margin >= 0)) bad.push('margin')
+  if ((s.quiet_start === null) !== (s.quiet_end === null)) bad.push('quiet')
+  if (!validTimeZone(s.timezone)) bad.push('timezone')
+  if (s.optout_keywords.length === 0) bad.push('keywords')
+  return bad
+}
+
+export type SettingsSavePlan<T> = { ok: true; next: T } | { ok: false; issues: SettingsIssue[] }
+
+/**
+ * What a settings button may write. `enabled` only ever changes through enable/disable:
+ * - save: the draft, with `enabled` kept as stored (a stale draft can never switch follow-ups on);
+ * - enable: only with a valid draft;
+ * - disable: the STORED settings with enabled=false, so invalid or unrelated draft edits are not saved.
+ */
+export function planSettingsSave<T extends SettingsFields>(stored: T, draft: T, intent: 'save' | 'enable' | 'disable'): SettingsSavePlan<T> {
+  if (intent === 'disable') return { ok: true, next: { ...stored, enabled: false } }
+  const issues = validateSettings(draft)
+  if (issues.length) return { ok: false, issues }
+  return { ok: true, next: { ...draft, enabled: intent === 'enable' ? true : stored.enabled } }
+}
+
+// ---- action results ---------------------------------------------------------------------
+
+/**
+ * followup_cancel_job, followup_resolve_unknown and followup_task_complete return BOOLEAN: true when
+ * they changed something, false when the row had already moved on. Only `true` is a success.
+ */
+export function rpcOutcome(res: { data?: unknown; error?: unknown | null }): 'ok' | 'error' | 'stale' {
+  if (res.error) return 'error'
+  return res.data === true ? 'ok' : 'stale'
+}
+
+// ---- quota period -----------------------------------------------------------------------
+
+/** First day (YYYY-MM-01) of the current month in the account time zone, as followup__period computes it. Null if the zone is unusable. */
+export function currentQuotaPeriod(now: Date, timeZone: string): string | null {
+  if (!validTimeZone(timeZone)) return null
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit' }).formatToParts(now)
+  const y = parts.find((p) => p.type === 'year')?.value
+  const m = parts.find((p) => p.type === 'month')?.value
+  return y && m ? `${y}-${m}-01` : null
+}
+
+/** Only rows of the current account-time-zone month. Older months are never shown as current. */
+export function selectCurrentQuota<T extends { period_start: string }>(rows: T[], now: Date, timeZone: string): T[] {
+  const period = currentQuotaPeriod(now, timeZone)
+  return period ? rows.filter((r) => r.period_start === period) : []
+}

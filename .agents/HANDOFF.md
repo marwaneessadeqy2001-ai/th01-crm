@@ -1,8 +1,11 @@
 # Handoff
 
-Last updated: 2026-12-17 by Claude Code (T-007 responsive check done, T-007 in review).
+Last updated: 2026-12-17 by Claude Code (QA-014 fixes for T-007, in review for QA-015).
 
-## T-007 in review (latest, supersedes the WIP checkpoint below)
+## T-007 QA-014 fixes (latest): in review, next is QA-015
+Active editor: none. QA-014 (changes_required on 8539266) recorded in QA_REPORT.md with the fix summary: opt-out defaults and comma editing, boolean RPC results (false = stale, never success, refresh), settings activation validated (disable saves stored settings only; plain save never changes enabled), current-month quota only. Logic lives in `src/lib/followups/ui-model.ts` (22 new tests); components call it. Checks: tsc, eslint clean; npm test 2326 pass, 1 known fail (T-014). Not tested: component-level wiring, browser re-check of settings. Exact next action: independent review QA-015. No migration, no database write, nothing deployed.
+
+## T-007 in review (earlier, superseded by the section above)
 Active editor: none. T-007 `review`: UI complete; responsive check at 320 and 375 (LTR, RTL, full and empty data, 6 views = 48 combinations) found no overflow, so no layout fix was needed. Evidence and limits: QA_REPORT.md QA-013 (implementer block, not a QA verdict). QA-013 itself (T-006 review) is recorded as relayed; the reviewer full text is still to be attached. tsc and eslint clean; npm test 2311 pass, 1 known fail (T-014).
 **Exact next action:** independent review of T-007 (record as QA-014). Then T-015 (opt-out reliability, release-blocking), then T-008 (also needs T-005). No migration, nothing deployed, no real message.
 

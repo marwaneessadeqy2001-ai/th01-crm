@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
+  BASE_SETTINGS, DEFAULT_OPTOUT_KEYWORDS, currentQuotaPeriod, parseKeywords, planSettingsSave, rpcOutcome, selectCurrentQuota, validateSettings,
   draftToRow, emptyDraft, hasExampleMarker, joinDelay, previewText, quotaState, reasonKey, rowToDraft,
   splitDelay, statusTone, unknownVariables, validateRule, type RuleDraft,
 } from './ui-model'
@@ -107,5 +109,95 @@ describe('quotaState mirrors the claim-time check', () => {
   })
   it('without the reconciliation requirement a missing figure is not uncertain', () => {
     expect(quotaState(null, { ...s, quota_requires_reconciliation: false }, now).state).toBe('ok')
+  })
+})
+
+describe('QA-014 #1 opt-out keyword defaults and editing', () => {
+  const sql = readFileSync('supabase/migrations/078_smart_followups.sql', 'utf8')
+  it('defaults equal the migration 078 column default, so a first save keeps them', () => {
+    const body = /optout_keywords TEXT\[\] NOT NULL DEFAULT ARRAY\[([^\]]*)\]/.exec(sql)![1]
+    const fromSql = [...body.matchAll(/'([^']+)'/g)].map((m) => m[1])
+    expect(fromSql.length).toBeGreaterThan(0)
+    expect([...DEFAULT_OPTOUT_KEYWORDS]).toEqual(fromSql)
+    expect(BASE_SETTINGS.optout_keywords).toEqual(fromSql)
+    expect(validateSettings(BASE_SETTINGS)).toEqual([])
+  })
+  it('other base values equal the migration defaults', () => {
+    expect(sql).toMatch(/window_cutoff_minutes INTEGER NOT NULL DEFAULT 1380/)
+    expect(sql).toMatch(/max_followups_per_order INTEGER NOT NULL DEFAULT 2/)
+    expect(sql).toMatch(/min_gap_minutes INTEGER NOT NULL DEFAULT 60/)
+    expect(sql).toMatch(/quota_safety_margin INTEGER NOT NULL DEFAULT 50/)
+    expect(BASE_SETTINGS).toMatchObject({ window_cutoff_minutes: 1380, max_followups_per_order: 2, min_gap_minutes: 60, quota_safety_margin: 50, timezone: 'UTC', enabled: false })
+  })
+  it('parses comma-separated text, including Arabic commas, trimming, blanks and repeats', () => {
+    expect(parseKeywords('stop, unsubscribe ,, arrêt,')).toEqual(['stop', 'unsubscribe', 'arrêt'])
+    expect(parseKeywords('توقف، وقف')).toEqual(['توقف', 'وقف'])
+    expect(parseKeywords('Stop, stop, STOP')).toEqual(['Stop'])
+    expect(parseKeywords('  ,  ')).toEqual([])
+  })
+  it('an empty keyword list is invalid, so it can never replace the defaults', () => {
+    expect(validateSettings({ ...BASE_SETTINGS, optout_keywords: [] })).toContain('keywords')
+  })
+})
+
+describe('QA-014 #3 settings activation', () => {
+  const stored = { ...BASE_SETTINGS, enabled: true }
+  const bad = { ...stored, window_cutoff_minutes: 5000, timezone: 'Not/AZone', optout_keywords: [] as string[], min_gap_minutes: 7 }
+  it('refuses to enable with invalid settings', () => {
+    const plan = planSettingsSave({ ...BASE_SETTINGS }, { ...BASE_SETTINGS, window_cutoff_minutes: 5000 }, 'enable')
+    expect(plan).toEqual({ ok: false, issues: ['window'] })
+  })
+  it('enables with a valid draft', () => {
+    const plan = planSettingsSave({ ...BASE_SETTINGS }, { ...BASE_SETTINGS, min_gap_minutes: 90 }, 'enable')
+    expect(plan.ok && plan.next).toMatchObject({ enabled: true, min_gap_minutes: 90 })
+  })
+  it('disabling always works and saves only the stored values, never the invalid draft', () => {
+    expect(validateSettings(bad).length).toBeGreaterThan(0)
+    const plan = planSettingsSave(stored, bad, 'disable')
+    expect(plan).toEqual({ ok: true, next: { ...stored, enabled: false } })
+  })
+  it('a plain save of a stale draft cannot switch follow-ups on', () => {
+    const plan = planSettingsSave({ ...BASE_SETTINGS, enabled: false }, { ...BASE_SETTINGS, enabled: true, min_gap_minutes: 90 }, 'save')
+    expect(plan.ok && plan.next.enabled).toBe(false)
+  })
+  it('a plain save keeps an already-enabled state and refuses invalid drafts', () => {
+    expect(planSettingsSave(stored, { ...stored, min_gap_minutes: 90 }, 'save').ok).toBe(true)
+    expect(planSettingsSave(stored, bad, 'save').ok).toBe(false)
+  })
+})
+
+describe('QA-014 #2 boolean rpc results', () => {
+  it('only true is a success', () => {
+    expect(rpcOutcome({ data: true, error: null })).toBe('ok')
+    expect(rpcOutcome({ data: false, error: null })).toBe('stale')
+    expect(rpcOutcome({ data: null, error: null })).toBe('stale')
+    expect(rpcOutcome({ error: null })).toBe('stale')
+    expect(rpcOutcome({ data: 'true', error: null })).toBe('stale')
+  })
+  it('an error wins over data', () => {
+    expect(rpcOutcome({ data: true, error: { message: 'x' } })).toBe('error')
+    expect(rpcOutcome({ data: false, error: { message: 'x' } })).toBe('error')
+  })
+})
+
+describe('QA-014 #4 current quota period', () => {
+  const rows = [{ period_start: '2026-12-01', id: 'dec' }, { period_start: '2026-11-01', id: 'nov' }]
+  it('uses the month in the account time zone, not the UTC or latest one', () => {
+    // 31 Dec 23:30 UTC is already 1 Jan in a zone far ahead of UTC.
+    const edge = new Date('2026-12-31T23:30:00Z')
+    expect(currentQuotaPeriod(edge, 'UTC')).toBe('2026-12-01')
+    expect(currentQuotaPeriod(edge, 'Pacific/Kiritimati')).toBe('2027-01-01')
+    expect(currentQuotaPeriod(new Date('2026-12-01T00:30:00Z'), 'America/Los_Angeles')).toBe('2026-11-01')
+  })
+  it('shows the current month only', () => {
+    expect(selectCurrentQuota(rows, new Date('2026-12-17T10:00:00Z'), 'UTC').map((r) => r.id)).toEqual(['dec'])
+  })
+  it('never presents previous-month evidence as current', () => {
+    expect(selectCurrentQuota(rows, new Date('2027-01-02T10:00:00Z'), 'UTC')).toEqual([])
+    expect(selectCurrentQuota(rows, new Date('2026-12-01T00:30:00Z'), 'America/Los_Angeles').map((r) => r.id)).toEqual(['nov'])
+  })
+  it('an unusable zone yields no rows rather than a guess', () => {
+    expect(currentQuotaPeriod(new Date(), 'Nope/Zone')).toBeNull()
+    expect(selectCurrentQuota(rows, new Date('2026-12-17T10:00:00Z'), 'Nope/Zone')).toEqual([])
   })
 })

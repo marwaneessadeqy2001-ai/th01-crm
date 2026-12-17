@@ -3257,7 +3257,8 @@
       "saveFailed": "Could not save. Nothing was changed.",
       "loadFailed": "Follow-ups could not be loaded",
       "loadFailedHelp": "Your data is safe. Check your connection and try again.",
-      "retry": "Try again"
+      "retry": "Try again",
+      "alreadyChanged": "This was already handled. The list has been refreshed."
     },
     "quota": {
       "title": "Free quota and delivery",
@@ -3376,7 +3377,8 @@
       "loadFailed": "Follow-ups could not be loaded.",
       "failed": "Could not update the follow-up.",
       "cancelled": "Follow-up cancelled",
-      "resolved": "Thanks, recorded"
+      "resolved": "Thanks, recorded",
+      "alreadyChanged": "This was already handled. The list has been refreshed."
     },
     "activity": {
       "recent": "Showing the latest {count} follow-ups.",
@@ -3498,8 +3500,10 @@
         "gap": "Enter 0 to 1380 minutes.",
         "margin": "Enter a whole number, 0 or more.",
         "quiet": "Set both start and end.",
-        "timezone": "Enter a valid time zone such as Africa/Casablanca."
-      }
+        "timezone": "Enter a valid time zone such as Africa/Casablanca.",
+        "keywords": "Enter at least one opt-out word."
+      },
+      "fixBeforeEnable": "Fix the highlighted settings before turning follow-ups on."
     }
   }
 }
