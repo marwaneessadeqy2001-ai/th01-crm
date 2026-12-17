@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated": "2026-12-15",
+  "updated": "2026-12-17",
   "baseline_commit": "81641c9",
   "note": "A JSON assignment is NOT a lock; the pilot uses one editing agent at a time. Statuses: pending, in_progress, review, done, blocked, changes_required, cancelled. No application task has been started. Task order and depends_on follow NEXT_TASK.md (see PROTOCOL.md 'Task ordering'). Read-only reviewers: see PROTOCOL.md reviewer workflow.",
   "active_editor": null,
@@ -128,7 +128,7 @@
       "title": "Phase 5.3: status webhook passes Meta pricing fields",
       "description": "Pass pricing.type/category/subtype/model and phone number in the status update patch and the parked-status path so pricing columns and the free-tier counter fill.",
       "priority": "high",
-      "status": "changes_required",
+      "status": "review",
       "assigned_agent": "claude-code",
       "suggested_agent": "claude-code",
       "depends_on": [
@@ -148,8 +148,8 @@
         "src/app/api/whatsapp/webhook/account-scope.test.ts (mock only)",
         "NEXT_TASK.md and PROJECT_STATUS.md status lines",
         ".agents/**",
-        "supabase/migrations/079_late_pricing.sql (new, owner-approved draft only; no DB execution without approval)",
-        "scripts/followups-dev/dry-run-079.mjs"
+        "supabase/migrations/079_late_pricing.sql (no DB execution without owner approval)",
+        "scripts/followups-dev/{dry-run-079,concurrency-079}.mjs and README.md"
       ],
       "related_commits": [
         "e1c6563628382ad83dc0be8088eb91a50fd8305f",
@@ -160,7 +160,7 @@
         "npm run lint",
         "npm test"
       ],
-      "review_status": "ts_pass_sql_079_open",
+      "review_status": "sql_079_awaiting_independent_review_db_untested",
       "owner_approval_required": false,
       "order": 3,
       "owner_approved": "2026-12-15 (Q-001)",
@@ -174,7 +174,8 @@
           "deployment"
         ],
         "note": "Phone number not passed: no messages column; 078 trigger resolves it from whatsapp_config.",
-        "focused_tests": "107/107 pass (relayed)"
+        "focused_tests": "107/107 pass (relayed)",
+        "sql_079": "2026-12-17: written; parse-checked only. typecheck pass; suite 2166 pass / 2 fail (T-014; ai/usage passes alone). Not executed on any database."
       },
       "review_history": [
         {
@@ -191,9 +192,8 @@
         }
       ],
       "required_changes": [
-        "Correct SQL migration 079 (blocking: exceptions abort the UPDATE; see QA_REPORT QA-003 SQL findings)",
-        "Add dry-run regression cases and obtain owner approval before any database execution",
-        "Independent review of corrected 079 before T-003 can reach review again"
+        "Independent review of 079 and its test scripts",
+        "Owner approval, then dev dry run and concurrency run"
       ],
       "non_blocking_limitations": [
         "If a transport error hides a commit that succeeded, that one message.status_updated fan-out is lost (never duplicated).",
@@ -201,7 +201,7 @@
         "On a database without 078, each priced status logs a failed pricing write (noise).",
         "Per-column pricing fill is not atomic and can combine evidence from different events (type from one, subtype from another)."
       ],
-      "blocker": "SQL 079 correction; no database execution without owner approval."
+      "blocker": "Independent review; database execution needs owner approval."
     },
     {
       "id": "T-004",

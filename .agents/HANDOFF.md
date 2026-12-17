@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated: 2026-12-15 by Claude Code (end-of-session checkpoint: TS fix committed, SQL 079 open).
+Last updated: 2026-12-17 by Claude Code (SQL 079 written, review checkpoint; no database execution).
 
 ## Git state at handoff
 - Branch `th01/setup-fixes`. Application baseline `b8aea83`. Reviewed coordination commits: `0be992f` (setup) and `81641c9ead4fe8559a48810ffc15f6e8d6b0b90e` (QA-000 correction, independently reviewed in QA-001). A later commit records QA-001; run `git log --oneline -4` for its hash (a file cannot contain its own commit hash).
@@ -18,14 +18,15 @@ None.
 3. Pick the first `pending` task in `TASK_QUEUE.json` whose dependencies are `done` and whose owner-approval flag is satisfied.
 
 ## Exact next action (resume here)
-State: T-003 TypeScript is committed and passed static review (QA-003); tests relayed by ChatGPT Work: typecheck, changed-file lint, 107/107 focused, full suite 2167 pass + 1 pre-existing failure (T-014). **T-003 is incomplete: SQL 079 is open.**
-Next session, in order:
-1. Correct migration 079 per the SQL findings in `QA_REPORT.md` (QA-003). Main fix: never raise from the trigger; skip and warn like 078. Keep 078 unchanged.
-2. Prepare regression tests/dry-run cases (NULL delivered_at, no config, account mismatch, concurrent duplicates on separate connections, month boundary).
-3. **Ask the owner for approval before any database execution** (dev only; never production).
-4. Independent review of the corrected 079, then T-003 back to `review`.
-Reference drafts (local only, untracked, ignored via .git/info/exclude): `T003-079-draft.patch`, `T003-e8481f9.patch`, `T003-status-only.patch` in the repo root; recreate from QA_REPORT if lost. Not for commit.
-T-004 is not approved or started. T-002, T-014 open. Q-004: no formal owner decision is recorded in the repo; do not assume ChatGPT Work write access.
+State: T-003 is in `review`. TypeScript already passed (QA-003); do not redo it. `supabase/migrations/079_late_pricing.sql` is new and **has never run on any database**. 078 is unchanged.
+1. Independent review of 079, `dry-run-079.mjs` and `concurrency-079.mjs` by an agent other than Claude Code; record the verdict in `QA_REPORT.md`.
+2. Ask the owner to approve dev database execution. Then: dry run (rolled back), apply to dev, concurrency run (`scripts/followups-dev/README.md`). Needs `npm install --no-save pg`. Never production.
+3. Only with a passing verdict and passing dev runs: T-003 `done`.
+
+Review focus: trigger name order and the `-infinity` mask (078 must never count); `delivery_time_unknown` is permanent; `lock_timeout` covers only locks inside the function, and `statement_timeout` cancellation is not catchable; `auth.users` fixture insert in the dry run is unverified.
+
+Checks this session: `node --check` on both scripts; SQL and both PL/pgSQL bodies parsed (libpg-query, pg-query-emscripten, in scratchpad); typecheck pass; lint: only the known `custom-worker.ts` error; tests 2166 pass / 2 fail (`redeem-invitation-migration` = T-014; `ai/usage` truncation test failed once in the full run, passed 4/4 alone).
+Reference patches (`T003-*.patch`, untracked, ignored) are superseded. T-004 and T-014 not started.
 
 ## T-003 summary (details: root `PROJECT_STATUS.md` → "T-003 result")
 Pricing (type, category, subtype, pricing_model) from Meta status webhooks is parsed, stored with the status update and parked with early statuses. Files: message-status-sync.ts(+test), webhook/route.ts, route.test.ts, account-scope.test.ts (mock only).

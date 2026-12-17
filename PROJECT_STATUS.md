@@ -46,8 +46,10 @@ Goal: replace Garean (300 MAD/month) with 0 MAD setup and ≤ 50 MAD/month hosti
 - One in-flight race remains: a reply arriving during the HTTP request to Meta.
 - Morocco rates were not read; MAD is not a billing currency. Paid templates are out of scope.
 
-### T-003 status (2026-12-15 checkpoint)
-TypeScript: pricing failures no longer block status writes; late and partial pricing are filled per null column; parked evidence is kept when the status write fails. Static review passed (QA-003); tests relayed (typecheck, 107 focused, suite 2167 pass + 1 pre-existing failure T-014). **Incomplete:** exactly-once quota counting of late free-tier pricing needs migration 079, which has a blocking defect and is not applied anywhere. Details: `.agents/QA_REPORT.md` QA-003.
+### T-003 status (2026-12-17 checkpoint)
+TypeScript: pricing failures no longer block status writes; late and partial pricing are filled per null column (static review QA-003). **SQL:** `079_late_pricing.sql` is written and **awaiting independent review; never executed on any database** (parse-checked only). It counts each free-tier delivery once, in the delivery month, keeps 078 unchanged while masking its counting block, never fails the message update, and records skips in `messages.quota_error`. Checks: typecheck pass; suite 2166 pass / 2 fail (T-014, plus `ai/usage` which passes when run alone).
+
+Known limits: `delivered_at` is webhook processing time, not Meta's delivery time; rows delivered before 078 are never counted (reconciliation covers them); a failed count is retried only by a later status change or a manual update (see the 079 header); late pricing is not copied to `followup_jobs`; late `free_entry_point` does not confirm a CTWA window.
 
 ### T-003 original result (2026-12-15, application code only, dev checks unit-level)
 - `message-status-sync.ts`: `parseMessagePricing` reads Meta's `pricing` (`type`, `category`, `subtype`, `pricing_model`) defensively (strings only, trimmed, max 64 chars, else null). Pricing is written in the same UPDATE as the status (so the 078 trigger sees it when it counts a free-tier delivery) and is parked with early statuses. Only non-null fields are written, so a status without pricing never overwrites stored values and never references the new columns (still works on a database without 078). Parked statuses are read with `select('*')` for the same reason.

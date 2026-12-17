@@ -16,3 +16,18 @@ The dry run uses fixtures inside the transaction (a product, contacts, conversat
 messages) and leaves nothing behind; its last check compares the database state before and after.
 `push-dev.mjs` wraps `supabase db push --db-url` with the dev URL so the CLI, which is linked to
 production in this repo, can never target production by accident.
+
+## Migration 079 (late free-tier pricing)
+
+Not run yet. Each step needs owner approval. Use dev only, while nothing else is using it.
+
+```
+node scripts/followups-dev/dry-run-079.mjs      # applies 079 inside ONE transaction, then ROLLBACK
+node scripts/followups-dev/push-dev.mjs --dry-run   # must list 079 only; then --yes to apply
+node scripts/followups-dev/concurrency-079.mjs  # needs 079 applied; commits fixtures, then deletes them
+```
+
+The dry run covers late, duplicate and legacy rows, the month boundary, missing config, blank
+phone, account mismatch, an unexpected error with manual retry, and kept 078 side effects.
+Concurrency covers duplicate writers, pricing racing a status change, parallel messages and a
+locked counter row.
