@@ -497,6 +497,63 @@ describe('follow-up runner, fake Meta, dev database', () => {
       expect((await quota()).c - before.c).toBe(1)
     })
 
+    // QA-009: pricing writes fail while the status write works. The parked pricing must survive.
+    const flakyPricingDb = (failures: number) => {
+      const real = productionDeps().db
+      let left = failures
+      const broken = new Proxy({}, { get: (_t, k) => (k === 'then'
+        ? (resolve: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'injected' } }).then(resolve)
+        : () => broken) })
+      return new Proxy(real, { get(target, prop) {
+        if (prop === 'from') return (table: string) => {
+          const builder = target.from(table)
+          if (table !== 'messages') return builder
+          return new Proxy(builder, { get(b, p) {
+            if (p === 'update') return (patch) => (patch && 'pricing_subtype' in patch && left-- > 0 ? broken : b.update(patch))
+            const v = b[p]
+            return typeof v === 'function' ? v.bind(b) : v
+          } })
+        }
+        const v = target[prop]
+        return typeof v === 'function' ? v.bind(target) : v
+      } })
+    }
+
+    it('a pricing write that fails once is recovered by the retry: delivered once, the late free-tier delivery counted once', async () => {
+      const before = await quota()
+      const j = await arm(); await makeDue(j.job)
+      metaHook = (w) => webhook(w, 'delivered').then(() => {})
+      const s = await runWithDb(flakyPricingDb(2))
+      expect(s).toMatchObject({ sent: 1, errors: [] })
+      const r = await settled(j.job)
+      expect(r.row).toMatchObject({ status: 'delivered', quota_reserved: false })
+      expect(r.events).toEqual(['delivered'])
+      expect(r.parked).toBe(0)
+      expect(await one(`select pricing_subtype from messages where message_id=$1`, [r.row.message_id])).toMatchObject({ pricing_subtype: 'free_tier' })
+      expect((await quota()).c - before.c).toBe(1)
+      expect(metaCalls).toHaveLength(1)
+    })
+
+    it('a pricing write that keeps failing keeps the parked pricing; a later replay restores it; a third is a no-op; counted once', async () => {
+      const before = await quota()
+      const j = await arm(); await makeDue(j.job)
+      metaHook = (w) => webhook(w, 'delivered').then(() => {})
+      const s = await runWithDb(flakyPricingDb(3))
+      expect(s.errors.join()).toContain('message pricing')
+      let r = await settled(j.job)
+      expect(r.row).toMatchObject({ status: 'delivered', quota_reserved: false })
+      expect(r.parked).toBe(1)
+      expect((await quota()).c - before.c).toBe(0)
+      const wamid = r.row.message_id
+      expect((await replayPendingMessageStatuses(productionDeps().db, A, wamid)).failures).toEqual([])
+      expect(await replayPendingMessageStatuses(productionDeps().db, A, wamid)).toEqual({ advanced: [], pending: 0, failures: [] })
+      r = await settled(j.job)
+      expect(r.parked).toBe(0)
+      expect(r.events).toEqual(['delivered'])
+      expect((await quota()).c - before.c).toBe(1)
+      expect(metaCalls).toHaveLength(1)
+    })
+
     it('a storage failure after Meta accepted: job stays sent and linked, nothing is resent; a lost reply cannot duplicate the row', async () => {
       const j = await arm(); await makeDue(j.job)
       const s = await runWrapped((p) => ({ ...p, persist: () => Promise.reject(new Error('db down')) }))

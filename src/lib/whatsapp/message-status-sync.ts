@@ -339,8 +339,9 @@ export async function replayPendingMessageStatuses(
     }
   }
 
-  // Keep the evidence for a later replay when the status itself failed.
-  if (statusFailed) return result
+  // Keep the evidence for a later replay when any write failed (status or pricing):
+  // deleting it would lose what the retry needs. Every failure recorded so far is a write.
+  if (statusFailed || result.failures.length) return result
   const { error: clearError } = await db
     .from('pending_message_statuses')
     .delete()

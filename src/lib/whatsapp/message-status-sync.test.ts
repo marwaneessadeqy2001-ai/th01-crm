@@ -445,11 +445,41 @@ describe('replayPendingMessageStatuses', () => {
     expect(tables.messages[0].status).toBe('delivered')
   })
 
-  it('a returned error while filling pricing is reported', async () => {
+  it('a returned error while filling pricing keeps the parked evidence; the retry restores it; a third replay is a no-op', async () => {
     const pricingRow = parked({ status: 'read', pricing_subtype: 'free_tier' })
     const tables = { messages: [message({ status: 'read' })], pending_message_statuses: [pricingRow] }
-    const r = await replayPendingMessageStatuses(fakeDb(tables, (t, patch) => t === 'messages' && 'pricing_subtype' in patch), 'acc-1', 'wamid.1')
-    expect(r.failures).toContain('message pricing')
+    flag.on = true
+    const db = fakeDb(tables, (t, patch) => flag.on && t === 'messages' && 'pricing_subtype' in patch)
+    const first = await replayPendingMessageStatuses(db, 'acc-1', 'wamid.1')
+    expect(first.failures).toContain('message pricing')
+    expect(tables.messages[0]).not.toHaveProperty('pricing_subtype')
+    expect(tables.pending_message_statuses).toHaveLength(1)
+    flag.on = false
+    const second = await replayPendingMessageStatuses(db, 'acc-1', 'wamid.1')
+    expect(second).toMatchObject({ advanced: [], pending: 1, failures: [] })
+    expect(tables.messages[0]).toMatchObject({ status: 'read', pricing_subtype: 'free_tier' })
+    expect(tables.pending_message_statuses).toHaveLength(0)
+    expect(await replayPendingMessageStatuses(db, 'acc-1', 'wamid.1')).toEqual({ advanced: [], pending: 0, failures: [] })
+  })
+
+  it('status advanced but pricing failed: the status is reported once, the pricing is recovered on the retry, nothing is advanced twice', async () => {
+    const tables = {
+      messages: [message()],
+      pending_message_statuses: [parked({ pricing_subtype: 'free_tier', pricing_type: 'free_customer_service' })],
+    }
+    flag.on = true
+    const db = fakeDb(tables, (t, patch) => flag.on && t === 'messages' && 'pricing_subtype' in patch)
+    const first = await replayPendingMessageStatuses(db, 'acc-1', 'wamid.1')
+    expect(first.advanced).toHaveLength(1)
+    expect(first.failures).toContain('message pricing')
+    expect(tables.messages[0]).toMatchObject({ status: 'delivered' })
+    expect(tables.messages[0]).not.toHaveProperty('pricing_subtype')
+    expect(tables.pending_message_statuses).toHaveLength(1)
+    flag.on = false
+    const second = await replayPendingMessageStatuses(db, 'acc-1', 'wamid.1')
+    expect(second).toMatchObject({ advanced: [], failures: [] })
+    expect(tables.messages[0]).toMatchObject({ status: 'delivered', pricing_subtype: 'free_tier', pricing_type: 'free_customer_service' })
+    expect(await replayPendingMessageStatuses(db, 'acc-1', 'wamid.1')).toEqual({ advanced: [], pending: 0, failures: [] })
   })
 
   it('a returned error while clearing applied statuses is reported; the repeat changes nothing', async () => {

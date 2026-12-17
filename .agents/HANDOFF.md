@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated: 2026-12-17 by Claude Code (QA-008 fixed; awaiting re-review).
+Last updated: 2026-12-17 by Claude Code (QA-009 fixed; awaiting re-review).
 
 ## Git state at handoff
 - Branch `th01/setup-fixes`. Application baseline `b8aea83`. Reviewed coordination commits: `0be992f` (setup) and `81641c9ead4fe8559a48810ffc15f6e8d6b0b90e` (QA-000 correction, independently reviewed in QA-001). A later commit records QA-001; run `git log --oneline -4` for its hash (a file cannot contain its own commit hash).
@@ -19,11 +19,11 @@ None.
 
 ## Exact next action (resume here)
 State: T-003 is **done** (QA-006). T-004 (follow-up runner) is in `review`: code in `src/lib/followups/`, cron wiring in `src/app/api/automations/cron/route.ts`, E2E in `scripts/followups-dev/e2e-followup-runner.test.ts`. Nothing deployed; no migration added; production, VPS and Garean untouched.
-1. Independent re-review (record as QA-009). QA-007 and QA-008 are recorded as `changes_required` on 00cd5b0 and dfa31aa; both fixes are committed. Focus: `replayPendingMessageStatuses` in `message-status-sync.ts` (every swallowed error now reaches `failures`; `applyPendingMessageStatuses` unchanged for callers), the strict `replay` in `deps.ts`, the runner order record -> persist -> replay, and the E2E tests that inject returned Supabase errors. Earlier focus list still applies: `classifySendError`, nothing before `followup_begin_send`, kill switch claims nothing, `set_order_stage` not executed, hung request not cancelled.
+1. Independent re-review (record as QA-010). QA-007, QA-008 and QA-009 are recorded as `changes_required` on 00cd5b0, dfa31aa and cca22ee; all three fixes are committed. Focus: `replayPendingMessageStatuses` in `message-status-sync.ts` (every swallowed error now reaches `failures`, and any write failure keeps the parked rows; `applyPendingMessageStatuses` unchanged for callers), the strict `replay` in `deps.ts`, the runner order record -> persist -> replay, and the E2E tests that inject returned Supabase errors. Earlier focus list still applies: `classifySendError`, nothing before `followup_begin_send`, kill switch claims nothing, `set_order_stage` not executed, hung request not cancelled.
 2. Only with a passing verdict: T-004 `done`. Production later needs separate owner approval: apply 078 + 079 together, then deploy with the kill switch ON; turning follow-ups on per account stays a separate step.
 3. Next in `NEXT_TASK.md`: daily `pricing_analytics` reconciliation (until then shared-number follow-ups block as quota_uncertain), then the order-stage automation step, UI, handset test. None started.
 
-Checks: typecheck pass; lint clean on changed files (repo: known `custom-worker.ts` error); suite 2211 pass, failures: T-014 and the `ai/usage` truncation test (load-dependent, passes alone); follow-up unit tests 36, replay tests 8; E2E 35/35; dev verified clean (no fixtures, dev at 079). No migration, nothing deployed.
+Checks: typecheck pass; lint clean on changed files (repo: known `custom-worker.ts` error); suite 2212 pass, failures: T-014 and the `ai/usage` truncation test (load-dependent, passes alone); E2E 37/37; dev verified clean (no fixtures, dev at 079). No migration, nothing deployed.
 
 ## T-003 summary (details: root `PROJECT_STATUS.md` → "T-003 result")
 Pricing (type, category, subtype, pricing_model) from Meta status webhooks is parsed, stored with the status update and parked with early statuses. Files: message-status-sync.ts(+test), webhook/route.ts, route.test.ts, account-scope.test.ts (mock only).
