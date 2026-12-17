@@ -18,7 +18,7 @@ Goal: replace Garean (300 MAD/month) with 0 MAD setup and ≤ 50 MAD/month hosti
 
 ## Phase 5.3: smart follow-ups (database layer done on DEV; checkpoint 2026-12-15)
 
-**State:** migration `078_smart_followups.sql` is applied to **dev only** (dev at 078, production still at 072, nothing deployed). The runner, webhook change and UI are **not written**. Follow-ups are off for every account and the three example rules are inactive.
+**State:** migrations `078_smart_followups.sql` and `079_late_pricing.sql` are applied to **dev only** (dev at 079, production still at 072, nothing deployed). The webhook pricing change (T-003) is written; the runner and UI are **not written**. Follow-ups are off for every account and the three example rules are inactive.
 
 ### Completed
 - **Tables:** `followup_settings`, `followup_rules`, `followup_jobs`, `followup_events` (append-only history), `followup_tasks` (manual follow-up), `contact_followup_optouts`, `messaging_quota` (per phone number and month), `messaging_usage_snapshots` (Meta `pricing_analytics` reconciliation), `ctwa_windows` (Click-to-WhatsApp free entry point), `agent_action_registry`. New nullable columns on `messages` (`delivered_at/read_at/failed_at`, `pricing_type/category/subtype/model`, `quota_counted_at`) and `pending_message_statuses` (pricing). View `message_delivery_outcomes`.
@@ -47,7 +47,7 @@ Goal: replace Garean (300 MAD/month) with 0 MAD setup and ≤ 50 MAD/month hosti
 - Morocco rates were not read; MAD is not a billing currency. Paid templates are out of scope.
 
 ### T-003 status (2026-12-17 checkpoint)
-TypeScript: pricing failures no longer block status writes; late and partial pricing are filled per null column (static review QA-003). **SQL:** `079_late_pricing.sql` is written and **awaiting independent re-review after QA-004 (test-script findings, fixed); never executed on any database** (parse-checked only). It counts each free-tier delivery once, in the delivery month, keeps 078 unchanged while masking its counting block, never fails the message update, and records skips in `messages.quota_error`. Checks: typecheck pass; suite 2166 pass / 2 fail (T-014, plus `ai/usage` which passes when run alone).
+TypeScript: pricing failures no longer block status writes; late and partial pricing are filled per null column (static review QA-003). **SQL:** `079_late_pricing.sql` is applied to **dev only** (2026-12-17, owner-approved). Dev dry run 29/29 (rolled back) and concurrency run 6/6 passed; **awaiting independent QA** before T-003 is done. Production: apply 078 and 079 together, never 079 alone. It counts each free-tier delivery once, in the delivery month, keeps 078 unchanged while masking its counting block, never fails the message update, and records skips in `messages.quota_error`. Concurrency run: 10 duplicate writers and a pricing/status race counted once, 10 parallel messages lost no increment, a locked counter row delayed the update 2.1 s and was recorded, cleanup complete. Checks: typecheck pass; suite 2166 pass / 2 fail (T-014, plus `ai/usage` which passes when run alone).
 
 Known limits: `delivered_at` is webhook processing time, not Meta's delivery time; rows delivered before 078 are never counted (reconciliation covers them); a failed count is retried only by a later status change or a manual update (see the 079 header); late pricing is not copied to `followup_jobs`; late `free_entry_point` does not confirm a CTWA window.
 

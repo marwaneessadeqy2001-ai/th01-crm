@@ -19,7 +19,7 @@ production in this repo, can never target production by accident.
 
 ## Migration 079 (late free-tier pricing)
 
-Not run yet. Each step needs owner approval. Use dev only, while nothing else is using it.
+Run on dev 2026-12-17 (dry run 29/29, concurrency 6/6); 079 is applied to dev. Each step needs owner approval. Use dev only, while nothing else is using it.
 
 ```
 node scripts/followups-dev/dry-run-079.mjs      # applies 079 inside ONE transaction, then ROLLBACK

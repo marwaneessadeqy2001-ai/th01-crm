@@ -3,8 +3,8 @@
 _Updated 2026-12-15. **Deployed:** VPS release `fc986d0`, production database at migration 072. Migrations 073–078 are in the repository but **not deployed**. Details: `PROJECT_STATUS.md`._
 
 ## Phase 5.3 (smart follow-ups) — database layer on dev, runner not started
-Details and results: `PROJECT_STATUS.md` → "Phase 5.3". Migration `078` is applied to **dev only**; checks: `scripts/followups-dev/README.md`. Next, in order:
-1. T-003 (status webhook pricing): TypeScript done; migration 079 written, **not yet executed**. **Open:** independent review, then owner approval to run `dry-run-079.mjs`, apply 079 to dev and run `concurrency-079.mjs`. Production later: apply 078 and 079 together. See `.agents/HANDOFF.md`.
+Details and results: `PROJECT_STATUS.md` → "Phase 5.3". Migrations `078` and `079` are applied to **dev only**; checks: `scripts/followups-dev/README.md`. Next, in order:
+1. T-003 (status webhook pricing): TypeScript done; migration 079 applied to dev and tested (dry run 29/29, concurrency 6/6). **Open:** independent QA of that evidence, then `done`. Production later: apply 078 and 079 together. See `.agents/HANDOFF.md`.
 2. Runner in the automations cron (`followup_settle` → `claim_due` → `begin_send` → send via the existing guard → `record_result`), fake-Meta E2E on dev.
 3. Daily `pricing_analytics` reconciliation (`quota_apply_reconciliation`); until then shared-number follow-ups stay blocked as "quota uncertain".
 4. "Order stage" automation step and `user_preferences` opt-out webhook.
@@ -33,7 +33,7 @@ Details: `PROJECT_STATUS.md`. Next:
 | Prod Supabase | Migrations 001–072; test number `live`, not Coexistence, bot pause 720 min |
 | VPS (`crm.th01taalim.online`) | `current` → `releases/fc986d0`; previous `7cd04f8`, `f6b3c5e`, `40d629d` kept |
 | **Global kill switch** | **ON** (restored 2026-12-14 17:52 UTC after the live test). `WHATSAPP_OUTBOUND_ALLOWED_RECIPIENTS` = owner test number (kept as second layer). |
-| Dev Supabase (`th01-crm-dev`) | Migrations 001–078, test number, used by the local `.env.local` |
+| Dev Supabase (`th01-crm-dev`) | Migrations 001–079, test number, used by the local `.env.local` |
 | Backup before the deploy | `/var/backups/th01-crm/daily/th01-crm-2026-12-14-16-32.tar.gz` + PC copy in `%USERPROFILE%\th01-crm-backups\` |
 | Commercial WABA | **Connected receive-only since 2026-12-14 17:10 UTC**: our app subscribed alongside Garean, separate workspace, shadow mode, media copying off, kill switch ON. Inbound + phone echoes verified. |
 | Garean | Untouched, still subscribed |

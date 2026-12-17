@@ -160,7 +160,7 @@
         "npm run lint",
         "npm test"
       ],
-      "review_status": "scripts_pass_dev_dry_run_pass_awaiting_apply_and_concurrency_approval",
+      "review_status": "sql_079_applied_dev_tests_pass_awaiting_independent_qa",
       "owner_approval_required": false,
       "order": 3,
       "owner_approved": "2026-12-15 (Q-001)",
@@ -175,7 +175,7 @@
         ],
         "note": "Phone number not passed: no messages column; 078 trigger resolves it from whatsapp_config.",
         "focused_tests": "107/107 pass (relayed)",
-        "sql_079": "2026-12-17: DEV transactional dry run 29/29 PASS, rolled back and verified. Not applied; concurrency script not run."
+        "sql_079": "2026-12-17: applied to DEV only. Dry run 29/29 (rolled back); concurrency 6/6; installed objects verified; cleanup verified. Not in production."
       },
       "review_history": [
         {
@@ -204,9 +204,8 @@
         }
       ],
       "required_changes": [
-        "Owner approval to apply 079 to dev",
-        "Run concurrency-079.mjs",
-        "Final independent verdict before done"
+        "Independent QA of the dev evidence (QA-006)",
+        "Separate owner approval for production (078 + 079 together)"
       ],
       "non_blocking_limitations": [
         "If a transport error hides a commit that succeeded, that one message.status_updated fan-out is lost (never duplicated).",
@@ -214,7 +213,7 @@
         "On a database without 078, each priced status logs a failed pricing write (noise).",
         "Per-column pricing fill is not atomic and can combine evidence from different events (type from one, subtype from another)."
       ],
-      "blocker": "Owner approval for permanent dev apply and concurrency run."
+      "blocker": "Independent QA."
     },
     {
       "id": "T-004",
