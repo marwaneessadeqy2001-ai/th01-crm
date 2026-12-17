@@ -1,8 +1,11 @@
 # Handoff
 
-Last updated: 2026-12-17 by Claude Code (T-005 QA-019 fix, in review for QA-020).
+Last updated: 2026-12-17 by Claude Code (QA-020 recorded; T-014 draft reviewed, QA-021, not applied).
 
-## T-005 QA-019 fix (latest): in review, next is QA-020
+## QA-020 / QA-021 (latest)
+Active editor: none. QA-020 PASS (dev scope) recorded; T-005 stays `review`, awaiting live verification. T-014: Codex's draft patch (`.next/T014-7594433/T014-review.patch`, migration 080) reviewed statically as QA-021: PASS, NOT applied (the patch was applied only to a scratch copy outside the repo to run the tests). Next: owner decides; before any apply, run the dev-DB dry run listed in QA-021 and keep the order after 078 and 079; consider the optional dependency guard. T-014 is not claimed or implemented by this session. No migration created, no database executed, nothing deployed.
+
+## T-005 QA-019 fix (earlier, passed QA-020)
 Active editor: none. QA-019 (changes_required on b46fa82) recorded in QA_REPORT.md: `blocking = true` whenever `notReached > 0` (cron skips follow-ups), and a per-minute rotation of the target list (`rotateTargets`) so slow accounts at the front cannot starve the rest; 5 new tests incl. cron orchestration. Targeted tests pass, tsc and eslint clean. Still open: reviewer's full QA-012 and QA-013 texts; live Meta check and dev RPC check (owner approval); T-015 and T-006 closure. T-008 not started. No migration, no database write, no live Meta, nothing deployed.
 
 ## T-005 resumed (earlier)

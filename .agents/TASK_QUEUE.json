@@ -331,7 +331,7 @@
         "test",
         "dev DB check"
       ],
-      "review_status": "awaiting_independent_qa (QA-020)",
+      "review_status": "passed_qa_020_development_scope; awaiting live verification",
       "owner_approval_required": true,
       "order": 5,
       "results": {
@@ -341,7 +341,7 @@
         "qa012_supplemental_fix": "exact coverage, no lag assumption; unresolved accounts blocked/cleared; keyset pagination complete; reconcile 67 + reconcile-deps 8 tests; 177 targeted pass; tsc, eslint clean",
         "qa019_fix": "blocking when notReached > 0; rotation against starvation; 5 new cron-orchestration/rotation tests; tsc, eslint clean"
       },
-      "blocker": "Independent QA (QA-020). Original QA-012 finding text still to be attached. Live Meta check and dev RPC check remain separate owner-approved steps.",
+      "blocker": "Owner-approved live read-only Meta check (exact period end) and dev check of quota_apply_reconciliation. Original QA-012 finding text still to be attached. Reconciliation stays disabled by default.",
       "review_history": [
         {
           "qa": "QA-011",
@@ -636,9 +636,10 @@
         "npm test",
         "dry run on dev DB"
       ],
-      "review_status": "not_started",
+      "review_status": "draft_patch_reviewed_qa_021_pass_static; not applied",
       "owner_approval_required": true,
-      "order": 14
+      "order": 14,
+      "progress_note": "Codex draft .next/T014-7594433/T014-review.patch (migration 080) passed static review QA-021. Not applied. Dev-DB dry run and owner approval still required."
     },
     {
       "id": "T-015",
