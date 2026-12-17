@@ -156,10 +156,17 @@ export type AppSecretOwnership = 'owner' | 'not_owner' | 'unknown'
 const APP_SECRET_CHECK_TIMEOUT_MS = 10_000
 const META_INVALID_TOKEN_CODE = 190
 
-async function fetchAppIdOfToken(accessToken: string): Promise<string | null> {
+/** Per-request timeout: the usual 10 s, or what is left of an optional shared deadline (epoch ms). */
+function checkTimeout(deadline?: number): number {
+  return deadline === undefined ? APP_SECRET_CHECK_TIMEOUT_MS : Math.min(APP_SECRET_CHECK_TIMEOUT_MS, deadline - Date.now())
+}
+
+async function fetchAppIdOfToken(accessToken: string, deadline?: number): Promise<string | null> {
+  const timeout = checkTimeout(deadline)
+  if (timeout <= 0) return null
   const response = await fetch(`${META_API_BASE}/app?fields=id`, {
     headers: { Authorization: `Bearer ${accessToken}` },
-    signal: AbortSignal.timeout(APP_SECRET_CHECK_TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeout),
   })
   if (!response.ok) return null
   const app = (await response.json()) as { id?: unknown }
@@ -170,12 +177,15 @@ async function inspectTokenAsApp(args: {
   appId: string
   appSecret: string
   accessToken: string
+  deadline?: number
 }): Promise<AppSecretOwnership> {
   const { appId, appSecret, accessToken } = args
+  const timeout = checkTimeout(args.deadline)
+  if (timeout <= 0) return 'unknown'
   const params = new URLSearchParams({ input_token: accessToken })
   const response = await fetch(`${META_API_BASE}/debug_token?${params}`, {
     headers: { Authorization: `Bearer ${appId}|${appSecret}` },
-    signal: AbortSignal.timeout(APP_SECRET_CHECK_TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeout),
   })
   if (!response.ok) {
     const error = await readMetaError(response, `Meta API error: ${response.status}`)
@@ -188,9 +198,11 @@ async function inspectTokenAsApp(args: {
 export async function checkAppSecretOwnsToken(args: {
   accessToken: string
   appSecret: string
+  /** optional shared budget (epoch ms): no request outlives it */
+  deadline?: number
 }): Promise<AppSecretOwnership> {
   try {
-    const appId = await fetchAppIdOfToken(args.accessToken)
+    const appId = await fetchAppIdOfToken(args.accessToken, args.deadline)
     if (!appId) return 'unknown'
     return await inspectTokenAsApp({ ...args, appId })
   } catch {

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { pickBestPhoneMatch } from '@/lib/contacts/dedupe'
+import { msLeft, withDeadline } from '@/lib/deadline'
 import { normalizePhone, phoneVariants } from '@/lib/whatsapp/phone-utils'
 
 /**
@@ -32,20 +33,20 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null)
 
 /** Lookup by phone variants, or by business-scoped user id. Throws on any database error. */
-async function findContactIdStrict(db: SupabaseClient, accountId: string, waId: string | null, userId: string | null): Promise<string | null> {
+async function findContactIdStrict(db: SupabaseClient, accountId: string, waId: string | null, userId: string | null, deadline?: number): Promise<string | null> {
   if (waId) {
     const normalized = normalizePhone(waId)
     if (normalized) {
-      const { data, error } = await db.from('contacts').select('*')
-        .eq('account_id', accountId).in('phone_normalized', phoneVariants(normalized))
+      const { data, error } = await withDeadline(() => db.from('contacts').select('*')
+        .eq('account_id', accountId).in('phone_normalized', phoneVariants(normalized)), deadline)
       if (error || !data) throw new Error('contact lookup failed')
       const hit = pickBestPhoneMatch(data as { id: string; phone: string }[], waId)
       if (hit) return hit.id
     }
   }
   if (userId) {
-    const { data, error } = await db.from('contacts').select('id')
-      .eq('account_id', accountId).eq('wa_user_id', userId).maybeSingle()
+    const { data, error } = await withDeadline(() => db.from('contacts').select('id')
+      .eq('account_id', accountId).eq('wa_user_id', userId).maybeSingle(), deadline)
     if (error) throw new Error('contact lookup failed')
     if (data?.id) return data.id as string
   }
@@ -57,18 +58,21 @@ export interface ProcessOptions {
   attempts?: number
   /** pause between attempts, ms (default 150 then 450) */
   sleep?: (ms: number) => Promise<void>
-  /** epoch ms after which no further attempt is started (keeps the webhook ack fast) */
+  /**
+   * One shared budget (epoch ms) for everything here: no lookup, write or backoff starts after it, a
+   * step still running at the deadline is abandoned, and entries not finished count as failed.
+   */
   deadline?: number
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
-async function optOutOnce(db: SupabaseClient, accountId: string, raw: Record<string, unknown>): Promise<'opted_out' | 'unmatched'> {
-  const contactId = await findContactIdStrict(db, accountId, str(raw.wa_id), str(raw.user_id))
+async function optOutOnce(db: SupabaseClient, accountId: string, raw: Record<string, unknown>, deadline?: number): Promise<'opted_out' | 'unmatched'> {
+  const contactId = await findContactIdStrict(db, accountId, str(raw.wa_id), str(raw.user_id), deadline)
   if (!contactId) return 'unmatched'
-  const { error } = await db.rpc('followup_opt_out_set', {
+  const { error } = await withDeadline(() => db.rpc('followup_opt_out_set', {
     p_account: accountId, p_contact: contactId, p_source: OPT_OUT_SOURCE, p_role: 'system', p_actor_id: null,
-  })
+  }), deadline)
   if (error) throw new Error('opt-out write failed')
   return 'opted_out' // idempotent in SQL: a repeated stop records nothing new
 }
@@ -85,12 +89,15 @@ export async function processUserPreferences(db: SupabaseClient, accountId: stri
     }
     let outcome: 'opted_out' | 'unmatched' | 'failed' = 'failed'
     for (let i = 0; i < attempts; i++) {
+      if (msLeft(opts.deadline) <= 0) break // checked before EVERY attempt, the first of each entry included
       if (i > 0) {
-        if (opts.deadline !== undefined && Date.now() >= opts.deadline) break
-        await sleep(150 * 3 ** (i - 1))
+        const wait = 150 * 3 ** (i - 1)
+        if (msLeft(opts.deadline) <= wait) break // no time left for another attempt after the pause
+        await sleep(wait)
+        if (msLeft(opts.deadline) <= 0) break
       }
       try {
-        outcome = await optOutOnce(db, accountId, raw)
+        outcome = await optOutOnce(db, accountId, raw, opts.deadline)
         break
       } catch {
         outcome = 'failed'

@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   /** number of upcoming queries per table / opt-out rpc calls that fail with a returned error */
   queryErrors: {} as Record<string, number>,
   rpcErrors: 0,
+  onRpc: null as null | (() => void),
   afterCallbacks: [] as (() => Promise<void> | void)[],
 }))
 
@@ -38,6 +39,7 @@ vi.mock('@supabase/supabase-js', () => ({
     from: makeQuery,
     rpc: async (fn: string, args: Row) => {
       h.rpcCalls.push({ fn, args })
+      h.onRpc?.()
       if (h.rpcErrors > 0) { h.rpcErrors--; return { data: null, error: { message: 'write failed' } } }
       return { data: true, error: null }
     },
@@ -81,6 +83,7 @@ describe('user_preferences webhook', () => {
     h.rpcCalls.length = 0
     h.queryErrors = {}
     h.rpcErrors = 0
+    h.onRpc = null
     forgetRejectedAppSecrets()
     vi.stubGlobal('fetch', vi.fn(metaOk))
     h.tables = {
@@ -144,4 +147,54 @@ describe('user_preferences webhook', () => {
     expect(status(await deliver(SECRET, entry('pn-1', [{ ...stop, wa_id: '212699999999' }])))).toBe(200)
     expect(h.rpcCalls).toEqual([])
   })
+
+  describe('T-015 app binding (two Meta apps configured)', () => {
+    const SECOND = 'second-app-secret'
+    const meta = (mode: 'owner' | 'wrong' | 'down') => vi.fn((url: string) => {
+      if (mode === 'down') return Promise.reject(new Error('network'))
+      const path = new URL(url).pathname
+      if (path.endsWith('/app')) return ok({ id: '1002' })
+      return mode === 'wrong'
+        ? Promise.resolve(new Response(JSON.stringify({ error: { code: 190, message: 'Invalid OAuth access token' } }), { status: 401 }))
+        : ok({ data: { app_id: '1002', is_valid: true } })
+    })
+    beforeEach(() => { vi.stubEnv('META_APP_SECRET', `${SECRET},${SECOND}`) })
+
+    it('ownership that cannot be verified right now is a 503, and the later redelivery records the opt-out', async () => {
+      vi.stubGlobal('fetch', meta('down'))
+      expect(status(await deliver(SECOND, entry('pn-1', [stop])))).toBe(503)
+      expect(h.rpcCalls).toEqual([])
+      forgetRejectedAppSecrets()
+      vi.stubGlobal('fetch', meta('owner'))
+      expect(status(await deliver(SECOND, entry('pn-1', [stop])))).toBe(200)
+      expect(h.rpcCalls).toHaveLength(1)
+    })
+
+    it('a CONFIRMED wrong app stays final: 200, nothing recorded, no retry', async () => {
+      vi.stubGlobal('fetch', meta('wrong'))
+      expect(status(await deliver(SECOND, entry('pn-1', [stop])))).toBe(200)
+      expect(h.rpcCalls).toEqual([])
+    })
+
+    it('a bad signature is still rejected before any of this (401, nothing recorded)', async () => {
+      vi.stubGlobal('fetch', meta('owner'))
+      expect(status(await deliver('not-a-configured-secret', entry('pn-1', [stop])))).toBe(401)
+      expect(h.rpcCalls).toEqual([])
+    })
+  })
+
+  it('T-015: one shared budget: once it is spent in an earlier change, later changes are not started and the answer is 503', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      h.onRpc = () => vi.setSystemTime(Date.now() + 60_000) // the first write "takes" a minute
+      const second = { ...stop, wa_id: '212622334455' }
+      h.tables.contacts.push({ id: 'c2', account_id: 'acc-1', phone: '+212622334455', phone_normalized: '212622334455' })
+      const body = { id: 'waba-1', changes: [entry('pn-1', [stop]).changes, entry('pn-1', [second]).changes].flat() }
+      expect(status(await deliver(SECRET, body))).toBe(503)
+      expect(h.rpcCalls.map((c) => c.args.p_contact)).toEqual(['c1']) // the second change never started
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
+

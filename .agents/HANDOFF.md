@@ -1,8 +1,11 @@
 # Handoff
 
-Last updated: 2026-12-17 by Claude Code (T-007 done; T-015 implemented, in review for QA-017).
+Last updated: 2026-12-17 by Claude Code (QA-017 fixes for T-015, in review for QA-018).
 
-## T-015 in review (latest): next is QA-017
+## T-015 QA-017 fixes (latest): in review, next is QA-018
+Active editor: none. QA-017 (changes_required on 7ba57df) recorded in QA_REPORT.md with the fix summary: app-binding verdicts (`verifyAppBinding`: verified / rejected / unverifiable; `isSignedByAccountApp` unchanged for other paths) so a temporarily unverifiable ownership gives 503 on user_preferences while a confirmed wrong app stays final; one shared deadline (`src/lib/deadline.ts`) across account lookup, verification, backoff, contact lookup and RPC, checked before every attempt, in-flight steps abandoned, unfinished work gives 503. Targeted tests 876 pass, tsc and eslint clean (full suite not rerun). Exact next action: independent review QA-018. T-008 not started (needs T-005, T-006, T-015). No migration, no database write, no live Meta, nothing deployed.
+
+## T-015 in review (earlier, superseded)
 Active editor: none. T-007 is **done** (QA-016 PASS, development scope). T-015 (opt-out reliability, QA-013) is in `review`; owner exception: developed while T-006 is still in review (T-006 not closed). Changes: strict contact and account lookups (errors never look unmatched), opt-outs recorded before the webhook response with 3 bounded retries, 503 on persistent failure so Meta redelivers (idempotent SQL). Files: `src/lib/followups/user-preferences.ts`, `src/app/api/whatsapp/webhook/route.ts` (+ tests). Evidence and residual risks (no durable queue; signature-check outage counted final; whole-payload redelivery) in QA_REPORT.md under QA-016. Checks: tsc, eslint clean; npm test 2348 pass, 1 known fail (T-014). **Exact next action:** independent review QA-017; owner decides whether a durable queue migration is wanted. Not started: T-008 (needs T-005, T-006, T-015). No migration, no database write, no live Meta, nothing deployed.
 
 ## T-007 QA-015 fixes (earlier, now done)

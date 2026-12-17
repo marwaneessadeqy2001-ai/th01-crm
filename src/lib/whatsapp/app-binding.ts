@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { decrypt } from './encryption'
+import { withDeadline } from '@/lib/deadline'
 import { checkAppSecretOwnsToken } from './meta-api'
 import type { WebhookSigner } from './webhook-signature'
 
@@ -48,12 +49,29 @@ async function rememberBinding(
   }
 }
 
+/**
+ * - verified: the signing app is the app behind the account's token.
+ * - rejected: final. Confirmed wrong app, recently rejected, or the stored token cannot be decrypted.
+ * - unverifiable: Meta could not confirm ownership right now (network, timeout, an answer that does
+ *   not settle it). Temporary: a caller that must not lose the event can ask for a retry.
+ */
+export type AppBindingVerdict = 'verified' | 'rejected' | 'unverifiable'
+
 export async function isSignedByAccountApp(
   db: SupabaseClient,
   config: AppBindingConfig,
   signer: WebhookSigner,
 ): Promise<boolean> {
-  if (!signer.hasOtherApps) return true
+  return (await verifyAppBinding(db, config, signer)) === 'verified'
+}
+
+export async function verifyAppBinding(
+  db: SupabaseClient,
+  config: AppBindingConfig,
+  signer: WebhookSigner,
+  opts: { deadline?: number } = {},
+): Promise<AppBindingVerdict> {
+  if (!signer.hasOtherApps) return 'verified'
 
   let accessToken: string
   try {
@@ -62,33 +80,35 @@ export async function isSignedByAccountApp(
     console.error(
       `[webhook] delivery for account ${config.account_id} ignored: its access token cannot be decrypted, so the signing app cannot be checked`,
     )
-    return false
+    return 'rejected'
   }
 
   const binding = bindingFor(signer.secret, accessToken)
-  if (config.app_secret_binding === binding) return true
+  if (config.app_secret_binding === binding) return 'verified'
 
   const rejectionKey = `${config.id}:${binding}`
-  if (wasRecentlyRejected(rejectionKey)) return false
+  if (wasRecentlyRejected(rejectionKey)) return 'rejected'
 
   const ownership = await checkAppSecretOwnsToken({
     accessToken,
     appSecret: signer.secret,
+    deadline: opts.deadline,
   })
 
   if (ownership === 'owner') {
-    await rememberBinding(db, config, binding)
-    return true
+    // Saving the binding is only a cache: never let it outlast the caller's budget or fail the check.
+    await withDeadline(() => rememberBinding(db, config, binding), opts.deadline).catch(() => undefined)
+    return 'verified'
   }
   if (ownership === 'not_owner') {
     rejectedUntil.set(rejectionKey, Date.now() + REJECTION_TTL_MS)
     console.error(
       `[webhook] delivery for account ${config.account_id} ignored: it was signed by a different Meta app than the one behind the account's access token`,
     )
-    return false
+    return 'rejected'
   }
   console.error(
     `[webhook] delivery for account ${config.account_id} ignored: Meta could not confirm which app its access token belongs to`,
   )
-  return false
+  return 'unverifiable'
 }

@@ -658,19 +658,23 @@
       "allowed_scope": [
         "src/lib/followups/user-preferences.ts",
         "src/app/api/whatsapp/webhook/",
-        "src/lib/followups/user-preferences.test.ts"
+        "src/lib/followups/user-preferences.test.ts",
+        "src/lib/deadline.ts",
+        "src/lib/whatsapp/app-binding.ts",
+        "src/lib/whatsapp/meta-api.ts (optional deadline only)"
       ],
       "related_commits": [
         "1d1645d"
       ],
-      "review_status": "awaiting_independent_qa (QA-017)",
-      "blocker": "Independent QA (QA-017).",
+      "review_status": "awaiting_independent_qa (QA-018)",
+      "blocker": "Independent QA (QA-018).",
       "dependency_exception": "Owner approved development of T-015 while T-006 is still in review (2026-12-17). T-006 is not closed by this; T-015 cannot be done before QA-017, and T-008 needs both.",
       "results": {
         "unit_tests": "user-preferences 16 (9 new failure scenarios), webhook route 5 new (503 on persistent failure, redelivery)",
         "checks": "tsc clean; eslint clean on changed paths; npm test 2348 pass, 1 known fail (T-014)",
         "migration": "none needed for this scope; durable queue would need one (owner decision)",
-        "not_run": "real Meta redelivery, real database, handset"
+        "not_run": "real Meta redelivery, real database, handset",
+        "qa017_fix": "app-binding verdicts (verified/rejected/unverifiable) and one shared deadline; 876 targeted tests pass; tsc, eslint clean"
       }
     }
   ]

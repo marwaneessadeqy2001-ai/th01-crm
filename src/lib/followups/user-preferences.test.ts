@@ -146,11 +146,11 @@ describe('T-015 reliability (mocked failures)', () => {
     expect(rpc).toHaveBeenCalledTimes(3)
   })
 
-  it('stops retrying once the deadline has passed', async () => {
+  it('an expired deadline starts nothing: no lookup, no write, entry counted failed', async () => {
     const { db, rpc } = flaky([C1], { writeFails: 99 })
     const r = await processUserPreferences(db, 'acc-1', wrap(stop()), { sleep, deadline: Date.now() - 1 })
-    expect(r.failed).toBe(1)
-    expect(rpc).toHaveBeenCalledTimes(1)
+    expect(r).toEqual({ optedOut: 0, ignored: 0, unmatched: 0, failed: 1 })
+    expect(rpc).not.toHaveBeenCalled()
   })
 
   it('one failing entry does not stop the others', async () => {
@@ -158,4 +158,54 @@ describe('T-015 reliability (mocked failures)', () => {
     const r = await processUserPreferences(db, 'acc-1', wrap(stop(), stop({ wa_id: '212622334455' }), stop({ wa_id: '212600000000' })), { sleep })
     expect(r).toEqual({ optedOut: 1, ignored: 0, unmatched: 1, failed: 1 })
   })
+
+  /** A db whose every call takes `ms`, always fails, and records when each call STARTED. */
+  function slowFailing(ms: number, hang = false) {
+    const started: number[] = []
+    const wait = () => (hang ? new Promise<never>(() => {}) : new Promise((r) => setTimeout(r, ms)))
+    const q: Record<string, unknown> = {}
+    q.select = () => q
+    q.eq = () => q
+    q.in = () => q
+    q.maybeSingle = async () => { started.push(Date.now()); await wait(); return { data: null, error: { message: 'x' } } }
+    q.then = (resolve: (v: unknown) => unknown) => { started.push(Date.now()); return wait().then(() => ({ data: null, error: { message: 'x' } })).then(resolve) }
+    const db = { from: () => q, rpc: async () => { started.push(Date.now()); await wait(); return { data: null, error: { message: 'x' } } } } as unknown as SupabaseClient
+    return { db, started }
+  }
+
+  it('shared budget: no attempt starts after the deadline, however many retries are allowed', async () => {
+    const { db, started } = slowFailing(40)
+    const deadline = Date.now() + 100
+    const r = await processUserPreferences(db, 'acc-1', wrap(stop()), { attempts: 10, sleep: async () => {}, deadline })
+    expect(r.failed).toBe(1)
+    expect(started.length).toBeGreaterThan(0)
+    expect(started.every((t) => t <= deadline)).toBe(true)
+  })
+
+  it('the first attempt of a LATER entry is also refused once the budget is spent', async () => {
+    const { db, started } = slowFailing(60)
+    const deadline = Date.now() + 70
+    const r = await processUserPreferences(db, 'acc-1', wrap(stop(), stop({ wa_id: '212622334455' }), stop({ wa_id: '212633445566' })), { attempts: 3, sleep: async () => {}, deadline })
+    expect(r.failed).toBe(3) // unfinished entries are failures, so the webhook answers 503
+    expect(started.every((t) => t <= deadline)).toBe(true)
+    expect(started.length).toBeLessThanOrEqual(2) // only the first entry got to try
+  })
+
+  it('a hung request is abandoned at the deadline instead of blocking the webhook', async () => {
+    const { db } = slowFailing(0, true)
+    const t0 = Date.now()
+    const r = await processUserPreferences(db, 'acc-1', wrap(stop()), { deadline: t0 + 60 })
+    expect(r.failed).toBe(1)
+    expect(Date.now() - t0).toBeLessThan(1000)
+  })
+
+  it('no pause is started that would end after the deadline', async () => {
+    const { db, rpc } = flaky([C1], { writeFails: 99 })
+    const sleeps = vi.fn(async () => {})
+    const r = await processUserPreferences(db, 'acc-1', wrap(stop()), { sleep: sleeps, deadline: Date.now() + 100 }) // first pause is 150 ms
+    expect(r.failed).toBe(1)
+    expect(sleeps).not.toHaveBeenCalled()
+    expect(rpc).toHaveBeenCalledTimes(1)
+  })
 })
+

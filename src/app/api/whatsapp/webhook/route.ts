@@ -23,7 +23,8 @@ import {
   verifyTokenMatches,
   type WebhookSigner,
 } from '@/lib/whatsapp/webhook-signature'
-import { isSignedByAccountApp } from '@/lib/whatsapp/app-binding'
+import { isSignedByAccountApp, verifyAppBinding } from '@/lib/whatsapp/app-binding'
+import { msLeft, withDeadline } from '@/lib/deadline'
 import { readCappedBody } from '@/lib/whatsapp/webhook-body'
 import { resumeAwaitingReply, runAutomationsForTrigger } from '@/lib/automations/engine'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
@@ -330,16 +331,21 @@ const PREFERENCES_BUDGET_MS = 8_000
  */
 async function resolveAccountForPreferences(
   phoneNumberId: string | undefined,
-  signer: WebhookSigner
+  signer: WebhookSigner,
+  deadline: number
 ): Promise<{ kind: 'ok'; accountId: string } | { kind: 'none' } | { kind: 'error' }> {
   if (!phoneNumberId) return { kind: 'none' }
-  const { data, error } = await supabaseAdmin().from('whatsapp_config').select('*').eq('phone_number_id', phoneNumberId)
+  const { data, error } = await withDeadline(async () => await supabaseAdmin().from('whatsapp_config').select('*').eq('phone_number_id', phoneNumberId), deadline)
   if (error) {
     console.error('[webhook] user_preferences: account lookup failed:', phoneNumberId, error)
     return { kind: 'error' }
   }
   if (!data || data.length !== 1) return { kind: 'none' }
-  if (!(await isSignedByAccountApp(supabaseAdmin(), data[0], signer))) return { kind: 'none' }
+  // Only a CONFIRMED wrong app is final. Ownership that cannot be verified right now is retried: the
+  // signature check itself is never skipped or relaxed, the event is just not dropped on a hiccup.
+  const verdict = await verifyAppBinding(supabaseAdmin(), data[0], signer, { deadline })
+  if (verdict === 'unverifiable') return { kind: 'error' }
+  if (verdict === 'rejected') return { kind: 'none' }
   return { kind: 'ok', accountId: data[0].account_id }
 }
 
@@ -350,9 +356,11 @@ async function recordUserPreferences(body: { entry?: WhatsAppWebhookEntry[] }, s
   for (const entry of body.entry ?? []) {
     for (const change of entry.changes ?? []) {
       if (change.field !== 'user_preferences') continue
+      // One budget for the whole step: nothing starts once it is spent, and unfinished work is a 503.
+      if (msLeft(deadline) <= 0) { retry = true; continue }
       try {
         const value = change.value as { metadata?: { phone_number_id?: string } } | undefined
-        const account = await resolveAccountForPreferences(value?.metadata?.phone_number_id, signer)
+        const account = await resolveAccountForPreferences(value?.metadata?.phone_number_id, signer, deadline)
         if (account.kind === 'error') { retry = true; continue }
         if (account.kind === 'none') continue
         const r = await processUserPreferences(supabaseAdmin(), account.accountId, change.value as unknown, { deadline })
