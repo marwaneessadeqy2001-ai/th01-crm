@@ -373,3 +373,5 @@ Measured CPU on Cloudflare: webhook 3–6 ms; health 5–9 ms; login page 32–2
 2. ~~Hosting~~ — done in session 3 (VPS). Remaining ops items: ~~confirm KVM access, then disable SSH password login~~ (done); copy backups off-site periodically; remove or deactivate test data before real use.
 3. Simplify and customize TH01 CRM (branding, Darija-first UI text, remove unused modules) without breaking WACRM features. Re-run `npm run typecheck` and `npm test` after each change.
 4. Design a hybrid AI sales agent (Darija, Arabizi, French): rules and flows first, with AI fallback and human handoff. Not enabled until approved.
+
+- 2026-12-17: T-007 (Smart Follow-ups UI) in progress, WIP checkpoint committed; not reviewed. T-015 opened (QA-013). Details in `.agents/HANDOFF.md`.

@@ -43,7 +43,8 @@
     "menuSettings": "Configuración",
     "menuSignOut": "Cerrar sesión",
     "products": "Productos",
-    "orders": "Pedidos"
+    "orders": "Pedidos",
+    "followups": "Seguimientos"
   },
   "Header": {
     "dashboard": "Panel",
@@ -62,7 +63,8 @@
     "menuSettings": "Configuración",
     "menuSignOut": "Cerrar sesión",
     "products": "Productos",
-    "orders": "Pedidos"
+    "orders": "Pedidos",
+    "followups": "Seguimientos"
   },
   "ModeToggle": {
     "switchMode": "Cambiar al modo {mode}"
@@ -1358,7 +1360,13 @@
         "orderProductLabel": "Producto",
         "orderProductNone": "Elige un producto",
         "orderStageHint": "Las automatizaciones solo pueden registrar hasta \"Comprobante recibido\". Pagado, en preparación, entregado y cancelado los define una persona.",
-        "orderStages": { "interested": "Interesado", "preview_sent": "Vista previa enviada", "purchase_intent": "Intención de compra", "payment_info_sent": "Datos de pago enviados", "proof_received": "Comprobante recibido" },
+        "orderStages": {
+          "interested": "Interesado",
+          "preview_sent": "Vista previa enviada",
+          "purchase_intent": "Intención de compra",
+          "payment_info_sent": "Datos de pago enviados",
+          "proof_received": "Comprobante recibido"
+        },
         "amountLabel": "Cantidad",
         "unitLabel": "Unidad",
         "units": {
@@ -3224,5 +3232,274 @@
       "system": "Automático"
     },
     "fileReceived": "Archivo recibido"
+  },
+  "Followups": {
+    "title": "Seguimientos inteligentes",
+    "subtitle": "Recordatorios amables para pedidos abiertos, enviados solo dentro de la ventana gratuita de 24 horas y nunca como mensajes de pago.",
+    "loading": "Cargando seguimientos",
+    "saved": "Guardado",
+    "attention": "{count, plural, one {# seguimiento necesita tu atención} other {# seguimientos necesitan tu atención}}",
+    "banner": {
+      "on": "Los seguimientos están activados",
+      "off": "Los seguimientos están desactivados",
+      "onHelp": "Solo se ejecutan las reglas activas, y solo con la cuota gratuita confirmada.",
+      "offHelp": "No se programa ni envía nada hasta que un administrador los active.",
+      "review": "Revisar ajustes"
+    },
+    "tabs": {
+      "overview": "Resumen",
+      "rules": "Reglas",
+      "tasks": "Tareas",
+      "activity": "Actividad",
+      "settings": "Ajustes"
+    },
+    "errors": {
+      "saveFailed": "No se pudo guardar. No se cambió nada.",
+      "loadFailed": "No se pudieron cargar los seguimientos",
+      "loadFailedHelp": "Tus datos están a salvo. Revisa tu conexión e inténtalo de nuevo.",
+      "retry": "Reintentar"
+    },
+    "quota": {
+      "title": "Cuota gratuita y entrega",
+      "intro": "Los seguimientos usan solo la cuota mensual gratuita de mensajes de servicio de cada número. Si se agota o no se puede confirmar, se bloquean y se crea una tarea para ti.",
+      "state": {
+        "ok": "Cuota gratuita disponible",
+        "uncertain": "Cuota sin confirmar",
+        "exhausted": "Cuota gratuita agotada"
+      },
+      "stateHelp": {
+        "ok": "Se pueden enviar seguimientos para este número.",
+        "uncertain": "Los seguimientos de este número están bloqueados hasta conciliar el uso con Meta. No se envía nada por suposición.",
+        "exhausted": "No quedan mensajes gratuitos este mes. Los seguimientos están bloqueados; no se envía nada de pago."
+      },
+      "usedOf": "{used} de {limit} mensajes gratuitos usados",
+      "confirmed": "Entregados",
+      "reserved": "Reservados",
+      "metaReported": "Según Meta",
+      "remaining": "Disponibles ahora",
+      "none": "No disponible",
+      "reconciledAt": "Uso en Meta comprobado por última vez {when}",
+      "neverReconciled": "El uso en Meta aún no se ha comprobado",
+      "reconcileNote": "El uso en Meta debe comprobarse al menos cada {hours} horas; si no, la cuota cuenta como no confirmada."
+    },
+    "status": {
+      "scheduled": "Programado",
+      "sending": "Enviando",
+      "sent": "Enviado",
+      "delivered": "Entregado",
+      "read": "Leído",
+      "failed": "Fallido",
+      "cancelled": "Cancelado",
+      "skipped": "Omitido",
+      "blocked": "Bloqueado",
+      "unknown_outcome": "Resultado desconocido"
+    },
+    "stages": {
+      "interested": "Interesado",
+      "preview_sent": "Vista previa enviada",
+      "purchase_intent": "Precio mostrado / intención de compra",
+      "payment_info_sent": "Datos de pago enviados"
+    },
+    "cost": {
+      "free": "Mensaje de servicio gratuito",
+      "free_entry_point": "Gratis (punto de entrada de anuncio)",
+      "uncertain": "Coste incierto",
+      "billable": "De pago",
+      "impossible": "No posible"
+    },
+    "jobs": {
+      "unknownContact": "Cliente desconocido",
+      "errorCode": "Código de error de WhatsApp {code}",
+      "runAt": "Previsto",
+      "time": "Hora",
+      "deliveredAt": "Entregado",
+      "readAt": "Leído",
+      "failedAt": "Fallido",
+      "cost": "Coste",
+      "unknownHelp": "No pudimos confirmar si WhatsApp aceptó este mensaje, por eso no se volvió a enviar. Revisa la conversación y cuéntanos qué pasó.",
+      "cancel": "Cancelar seguimiento",
+      "wasSent": "Se envió",
+      "wasNotSent": "No se envió",
+      "cancelled": "Seguimiento cancelado",
+      "resolved": "Gracias, registrado"
+    },
+    "reasons": {
+      "followups_disabled": "Los seguimientos estaban desactivados cuando tocaba enviarlo.",
+      "rule_inactive": "La regla se desactivó antes del envío.",
+      "stage_changed": "El pedido cambió de etapa, así que el recordatorio ya no aplicaba.",
+      "human_takeover": "Una persona tomó el control de la conversación.",
+      "human_agent": "Un miembro del equipo respondió en la conversación.",
+      "customer_replied": "El cliente respondió, así que no hizo falta el recordatorio.",
+      "receipt_candidate": "El cliente envió un archivo que podría ser el comprobante de pago.",
+      "opted_out": "El cliente pidió no recibir seguimientos.",
+      "condition_failed": "Ya no se cumplían las condiciones de etiquetas de la regla.",
+      "window_closed": "La ventana de servicio de 24 horas se cerró antes de poder enviarlo.",
+      "outside_window": "La ventana de 24 horas del cliente ya estaba cerrada.",
+      "cap_reached": "Se alcanzó el máximo de seguimientos para este pedido.",
+      "quiet_hours": "Caía en horas de silencio y la ventana de 24 horas se cierra antes de que terminen.",
+      "quota_exhausted": "La cuota gratuita de mensajes de servicio de este número está agotada. Nunca se envía nada de pago.",
+      "quota_uncertain": "No se pudo confirmar la cuota gratuita (uso en Meta sin conciliar), así que no se envió nada.",
+      "no_conversation": "No hay conversación donde enviarlo.",
+      "rejected_by_meta": "WhatsApp rechazó el mensaje.",
+      "delivery_failed": "WhatsApp no pudo entregar el mensaje.",
+      "acceptance_unknown": "No pudimos confirmar que WhatsApp aceptara el mensaje. No se volvió a enviar.",
+      "not_attempted": "El envío nunca se intentó.",
+      "cancelled_by_staff": "Cancelado por un miembro del equipo.",
+      "confirmed_sent_by_staff": "Un miembro del equipo confirmó que se envió.",
+      "confirmed_not_sent_by_staff": "Un miembro del equipo confirmó que no se envió.",
+      "engagement_block_131049": "WhatsApp limitó este mensaje para proteger la experiencia del cliente (error 131049).",
+      "paid": "El pedido se pagó, así que no hizo falta el recordatorio.",
+      "preparing": "El pedido se está preparando.",
+      "proof_received": "El cliente envió el comprobante de pago.",
+      "cancelled": "El pedido se canceló.",
+      "meta_error": "WhatsApp informó de un error y se detuvieron los seguimientos a este cliente."
+    },
+    "events": {
+      "scheduled": "Programado",
+      "rescheduled": "Reprogramado",
+      "cancelled": "Cancelado",
+      "skipped": "Omitido",
+      "blocked": "Bloqueado",
+      "sent": "Enviado",
+      "delivered": "Entregado",
+      "read": "Leído",
+      "failed": "Fallido",
+      "opt_out": "El cliente se dio de baja",
+      "resolved_sent": "Confirmado como enviado",
+      "unknown_outcome": "Resultado desconocido",
+      "task_created": "Tarea creada"
+    },
+    "order": {
+      "title": "Seguimientos",
+      "loading": "Cargando…",
+      "none": "Aún no hay seguimientos para este pedido.",
+      "loadFailed": "No se pudieron cargar los seguimientos.",
+      "failed": "No se pudo actualizar el seguimiento.",
+      "cancelled": "Seguimiento cancelado",
+      "resolved": "Gracias, registrado"
+    },
+    "activity": {
+      "recent": "Mostrando los últimos {count} seguimientos.",
+      "filter": "Filtrar seguimientos",
+      "empty": "No hay seguimientos aquí.",
+      "filters": {
+        "all": "Todos",
+        "attention": "Requieren atención",
+        "scheduled": "Programados",
+        "sent": "Enviados"
+      }
+    },
+    "tasks": {
+      "intro": "Estos seguimientos no se enviaron automáticamente. Decide qué hacer y márcalos.",
+      "empty": "No hay tareas abiertas. Todo está atendido.",
+      "unknownContact": "Cliente desconocido",
+      "created": "Creada {when}",
+      "note": "Nota",
+      "notePlaceholder": "Nota opcional",
+      "done": "Marcar como hecha",
+      "dismiss": "Descartar"
+    },
+    "rules": {
+      "intro": "Una regla indica cuándo recordar a un cliente: tras qué etapa del pedido, cuánto esperar y qué escribir.",
+      "new": "Nueva regla",
+      "empty": "Aún no hay reglas. Crea una para empezar. Las reglas siempre se guardan desactivadas.",
+      "globalOff": "Los seguimientos están desactivados en Ajustes, por lo que las reglas activas no se ejecutarán.",
+      "allProducts": "Todos los productos",
+      "unknownProduct": "Producto desconocido",
+      "after": "Tras {value} {unit}",
+      "example": "Ejemplo",
+      "exampleHelp": "Este es un texto de ejemplo. Edita y guarda la regla antes de poder activarla.",
+      "active": "Activa",
+      "inactive": "Desactivada",
+      "edit": "Editar",
+      "delete": "Eliminar",
+      "deleteTitle": "¿Eliminar esta regla?",
+      "deleteBody": "¿Eliminar «{name}»? Los seguimientos ya programados no se ven afectados y el historial se conserva.",
+      "keep": "Conservar",
+      "deleted": "Regla eliminada"
+    },
+    "editor": {
+      "title": "Regla de seguimiento",
+      "subtitle": "Las reglas guardadas siguen desactivadas hasta que las actives en la lista.",
+      "name": "Nombre de la regla",
+      "stage": "Cuando el pedido llegue a",
+      "stageHelp": "El recordatorio se planifica cuando el pedido entra en esta etapa.",
+      "product": "Para el producto",
+      "allProducts": "Todos los productos",
+      "delay": "Esperar",
+      "delayUnit": "Unidad",
+      "delayHelp": "Entre 1 minuto y 23 horas. Nunca se envía fuera de la ventana de 24 horas del cliente.",
+      "units": {
+        "minutes": "minutos",
+        "hours": "horas"
+      },
+      "attempts": "Intentos máximos",
+      "message": "Mensaje",
+      "variables": "Insertar una variable",
+      "variablesHelp": "Un mensaje con una variable desconocida o vacía nunca se envía.",
+      "preview": "Vista previa con valores de ejemplo",
+      "unknownVariables": "Variables desconocidas: {names}. El mensaje no se enviaría.",
+      "conditions": "Enviar solo cuando",
+      "tagsPresent": "El cliente tiene todas estas etiquetas",
+      "tagsAbsent": "El cliente no tiene ninguna de estas etiquetas",
+      "noTagSelected": "Cualquiera",
+      "noTags": "Crea etiquetas en Contactos para usar condiciones.",
+      "afterSend": "Después de enviar",
+      "addTag": "Añadir etiqueta",
+      "removeTag": "Quitar etiqueta",
+      "none": "Ninguna",
+      "createTask": "Crear una tarea para el equipo",
+      "taskWhenBlocked": "Crear una tarea cuando no se pueda enviar",
+      "rearm": "Permitir de nuevo tras la respuesta del cliente",
+      "savedInactive": "Guardar nunca activa una regla.",
+      "cancel": "Cancelar",
+      "save": "Guardar regla",
+      "errors": {
+        "name": "Introduce un nombre (máximo 120 caracteres).",
+        "text": "Escribe el mensaje.",
+        "textLong": "El mensaje es demasiado largo (máximo 1024 caracteres).",
+        "exampleText": "Sustituye el texto de ejemplo que empieza por [EXAMPLE.",
+        "tagOverlap": "Una etiqueta no puede ser a la vez obligatoria y excluida."
+      }
+    },
+    "settings": {
+      "enableTitle": "Activar los seguimientos inteligentes",
+      "enabledNow": "Activados: las reglas activas pueden enviar recordatorios.",
+      "disabledNow": "Desactivados: no se programa ni envía nada.",
+      "window": "Hora límite de envío (minutos tras el último mensaje del cliente)",
+      "windowHelp": "Entre 60 y 1380. Nunca más de 23 horas.",
+      "maxPerOrder": "Máximo de seguimientos por pedido",
+      "maxPerOrderHelp": "De 0 a 10.",
+      "minGap": "Intervalo mínimo entre seguimientos (minutos)",
+      "minGapHelp": "De 0 a 1380.",
+      "margin": "Margen de seguridad de la cuota gratuita",
+      "marginHelp": "Mensajes que se mantienen en reserva para no superar nunca la cuota gratuita.",
+      "quietHours": "Horas de silencio",
+      "quietFrom": "Desde",
+      "quietTo": "Hasta",
+      "timezone": "Zona horaria",
+      "timezoneHelp": "Se usa para las horas de silencio y para la cuota mensual.",
+      "optOutWords": "Palabras de baja",
+      "optOutWordsHelp": "Sepáralas con comas. Si un cliente envía una, se detienen todos los seguimientos.",
+      "safetyNote": "Reglas de seguridad que no se pueden desactivar aquí: solo se usan mensajes de servicio gratuitos, no se envía nada si la cuota no está confirmada y el uso en Meta debe comprobarse al menos cada {hours} horas.",
+      "save": "Guardar ajustes",
+      "discard": "Descartar cambios",
+      "adminOnly": "Solo los administradores de la cuenta pueden cambiar estos ajustes.",
+      "confirmTitle": "¿Activar los seguimientos?",
+      "confirmBody": "Los clientes podrán empezar a recibir recordatorios de WhatsApp de tus reglas activas.",
+      "confirm1": "Solo se ejecutarán las reglas que hayas activado.",
+      "confirm2": "Los mensajes salen solo dentro de la ventana gratuita de 24 horas del cliente y de la cuota gratuita mensual.",
+      "confirm3": "Puedes desactivarlos en cualquier momento.",
+      "confirmCancel": "Ahora no",
+      "confirmEnable": "Activar",
+      "errors": {
+        "window": "Introduce de 60 a 1380 minutos.",
+        "max": "Introduce un número entero de 0 a 10.",
+        "gap": "Introduce de 0 a 1380 minutos.",
+        "margin": "Introduce un número entero, 0 o más.",
+        "quiet": "Define el inicio y el fin.",
+        "timezone": "Introduce una zona horaria válida, como Africa/Casablanca."
+      }
+    }
   }
 }

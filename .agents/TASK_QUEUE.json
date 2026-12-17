@@ -400,7 +400,7 @@
       "title": "Remaining Phase 5.3 UI",
       "description": "Settings Follow-ups, rule editor, order dialog Follow-ups tab, manual task list, log and delivery view; screens at 1280/375/320.",
       "priority": "medium",
-      "status": "pending",
+      "status": "in_progress",
       "assigned_agent": null,
       "suggested_agent": "codex",
       "depends_on": [
@@ -428,7 +428,8 @@
       "order": 7,
       "release_requires": [
         "T-005"
-      ]
+      ],
+      "progress_note": "WIP checkpoint 2026-12-17: UI, i18n, nav, preview route implemented; narrow-width visual check, full tests, QA-013 record pending. See .agents/HANDOFF.md."
     },
     {
       "id": "T-008",
@@ -440,7 +441,8 @@
       "suggested_agent": "chatgpt-work",
       "depends_on": [
         "T-007",
-        "T-005"
+        "T-005",
+        "T-015"
       ],
       "acceptance_criteria": [
         "QA_REPORT verdict pass by a non-implementer",
@@ -625,6 +627,31 @@
       "review_status": "not_started",
       "owner_approval_required": true,
       "order": 14
+    },
+    {
+      "id": "T-015",
+      "title": "Opt-out reliability (QA-013)",
+      "description": "Contact lookup DB errors must not look like unmatched contacts; failed opt-out writes need guaranteed recovery (retry/queue). Mandatory before T-008 final acceptance and production release.",
+      "priority": "high",
+      "status": "pending",
+      "assigned_agent": null,
+      "suggested_agent": "claude-code",
+      "depends_on": [
+        "T-006"
+      ],
+      "release_requires": [],
+      "acceptance_criteria": [
+        "Lookup errors surface as failures, not unmatched",
+        "Failed opt-out writes are retried or recoverable",
+        "Regression tests"
+      ],
+      "allowed_scope": [
+        "src/lib/followups/user-preferences.ts",
+        "src/app/api/whatsapp/webhook/"
+      ],
+      "related_commits": [
+        "1d1645d"
+      ]
     }
   ]
 }

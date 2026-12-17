@@ -199,3 +199,5 @@ No `/register`, deregistration, migration, routing change or Garean change happe
 
 - T-005 deferred by the owner (QA-012 findings unresolved, reconciliation disabled); mandatory before production release and final acceptance (T-008 depends on it).
 - T-006 (order-stage step, opt-out webhook): implemented, in independent review. T-007 (UI) may start after T-006 QA; it does not depend on T-005.
+
+- WIP 2026-12-17: T-007 UI in progress (see `.agents/HANDOFF.md` WIP checkpoint). T-015 (opt-out reliability) tracked, release-blocking. T-005 deferred, release-blocking.

@@ -12,6 +12,7 @@ import { allowedStages, CONFIRM_STAGES, type OrderStage } from '@/lib/commerce/o
 import type { Deal } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { OrderFollowups } from '@/components/followups/order-followups';
 
 interface OrderEvent {
   id: number;
@@ -160,6 +161,8 @@ export function OrderDialog({
             ))}
           </ul>
         </div>
+
+        <OrderFollowups orderId={order.id} canAct={canAct} />
       </DialogContent>
     </Dialog>
   );

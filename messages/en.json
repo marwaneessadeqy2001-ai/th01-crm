@@ -43,7 +43,8 @@
     "menuSettings": "Settings",
     "menuSignOut": "Sign out",
     "products": "Products",
-    "orders": "Orders"
+    "orders": "Orders",
+    "followups": "Follow-ups"
   },
   "Header": {
     "dashboard": "Dashboard",
@@ -62,7 +63,8 @@
     "menuSettings": "Settings",
     "menuSignOut": "Sign out",
     "products": "Products",
-    "orders": "Orders"
+    "orders": "Orders",
+    "followups": "Follow-ups"
   },
   "ModeToggle": {
     "switchMode": "Switch to {mode} mode"
@@ -1358,7 +1360,13 @@
         "orderProductLabel": "Product",
         "orderProductNone": "Choose a product",
         "orderStageHint": "Automations can only record up to \"Proof received\". Paid, preparing, delivered and cancelled are set by a person.",
-        "orderStages": { "interested": "Interested", "preview_sent": "Preview sent", "purchase_intent": "Purchase intent", "payment_info_sent": "Payment info sent", "proof_received": "Proof received" },
+        "orderStages": {
+          "interested": "Interested",
+          "preview_sent": "Preview sent",
+          "purchase_intent": "Purchase intent",
+          "payment_info_sent": "Payment info sent",
+          "proof_received": "Proof received"
+        },
         "amountLabel": "Amount",
         "unitLabel": "Unit",
         "units": {
@@ -3224,5 +3232,274 @@
       "system": "Automatic"
     },
     "fileReceived": "File received"
+  },
+  "Followups": {
+    "title": "Smart follow-ups",
+    "subtitle": "Gentle reminders for open orders, sent only inside the free 24-hour window and never as paid messages.",
+    "loading": "Loading follow-ups",
+    "saved": "Saved",
+    "attention": "{count, plural, one {# follow-up needs your attention} other {# follow-ups need your attention}}",
+    "banner": {
+      "on": "Follow-ups are on",
+      "off": "Follow-ups are off",
+      "onHelp": "Only active rules run, and only when the free quota is confirmed.",
+      "offHelp": "Nothing is scheduled or sent until an admin turns them on.",
+      "review": "Review settings"
+    },
+    "tabs": {
+      "overview": "Overview",
+      "rules": "Rules",
+      "tasks": "Tasks",
+      "activity": "Activity",
+      "settings": "Settings"
+    },
+    "errors": {
+      "saveFailed": "Could not save. Nothing was changed.",
+      "loadFailed": "Follow-ups could not be loaded",
+      "loadFailedHelp": "Your data is safe. Check your connection and try again.",
+      "retry": "Try again"
+    },
+    "quota": {
+      "title": "Free quota and delivery",
+      "intro": "Follow-ups use only the free monthly service-message quota of each phone number. When it is used up or cannot be confirmed, they are blocked and a task is created for you.",
+      "state": {
+        "ok": "Free quota available",
+        "uncertain": "Quota not confirmed",
+        "exhausted": "Free quota used up"
+      },
+      "stateHelp": {
+        "ok": "Follow-ups can be sent for this number.",
+        "uncertain": "Follow-ups for this number are blocked until Meta usage is reconciled. Nothing is sent on a guess.",
+        "exhausted": "No free messages are left this month. Follow-ups are blocked; nothing paid is sent."
+      },
+      "usedOf": "{used} of {limit} free messages used",
+      "confirmed": "Delivered",
+      "reserved": "Reserved",
+      "metaReported": "Reported by Meta",
+      "remaining": "Usable now",
+      "none": "Not available",
+      "reconciledAt": "Meta usage last checked {when}",
+      "neverReconciled": "Meta usage has not been checked yet",
+      "reconcileNote": "Meta usage must be checked at least every {hours} hours, otherwise the quota counts as not confirmed."
+    },
+    "status": {
+      "scheduled": "Scheduled",
+      "sending": "Sending",
+      "sent": "Sent",
+      "delivered": "Delivered",
+      "read": "Read",
+      "failed": "Failed",
+      "cancelled": "Cancelled",
+      "skipped": "Skipped",
+      "blocked": "Blocked",
+      "unknown_outcome": "Outcome unknown"
+    },
+    "stages": {
+      "interested": "Interested",
+      "preview_sent": "Preview sent",
+      "purchase_intent": "Price shown / purchase intent",
+      "payment_info_sent": "Payment details sent"
+    },
+    "cost": {
+      "free": "Free service message",
+      "free_entry_point": "Free (ad entry point)",
+      "uncertain": "Cost uncertain",
+      "billable": "Billable",
+      "impossible": "Not possible"
+    },
+    "jobs": {
+      "unknownContact": "Unknown customer",
+      "errorCode": "WhatsApp error code {code}",
+      "runAt": "Planned",
+      "time": "Time",
+      "deliveredAt": "Delivered",
+      "readAt": "Read",
+      "failedAt": "Failed",
+      "cost": "Cost",
+      "unknownHelp": "We could not confirm whether WhatsApp accepted this message, so it was never sent again. Check the conversation, then tell us what happened.",
+      "cancel": "Cancel follow-up",
+      "wasSent": "It was sent",
+      "wasNotSent": "It was not sent",
+      "cancelled": "Follow-up cancelled",
+      "resolved": "Thanks, recorded"
+    },
+    "reasons": {
+      "followups_disabled": "Follow-ups were turned off when this was due.",
+      "rule_inactive": "The rule was switched off before it was sent.",
+      "stage_changed": "The order moved to another stage, so this reminder no longer applied.",
+      "human_takeover": "A person took over the conversation.",
+      "human_agent": "A team member replied in the conversation.",
+      "customer_replied": "The customer replied, so no reminder was needed.",
+      "receipt_candidate": "The customer sent a file that may be the payment proof.",
+      "opted_out": "The customer asked not to receive follow-ups.",
+      "condition_failed": "The rule's tag conditions were no longer met.",
+      "window_closed": "The 24-hour service window closed before the reminder could be sent.",
+      "outside_window": "The customer's 24-hour window had already closed.",
+      "cap_reached": "The maximum number of follow-ups for this order was reached.",
+      "quiet_hours": "It fell in quiet hours and the 24-hour window closes before they end.",
+      "quota_exhausted": "The free service-message quota for this number is used up. Nothing paid is ever sent.",
+      "quota_uncertain": "The free quota could not be confirmed (Meta usage not reconciled), so nothing was sent.",
+      "no_conversation": "There is no conversation to send in.",
+      "rejected_by_meta": "WhatsApp refused the message.",
+      "delivery_failed": "WhatsApp could not deliver the message.",
+      "acceptance_unknown": "We could not confirm that WhatsApp accepted the message. It was not sent again.",
+      "not_attempted": "The send was never attempted.",
+      "cancelled_by_staff": "Cancelled by a team member.",
+      "confirmed_sent_by_staff": "A team member confirmed it was sent.",
+      "confirmed_not_sent_by_staff": "A team member confirmed it was not sent.",
+      "engagement_block_131049": "WhatsApp limited this message to protect the customer's experience (error 131049).",
+      "paid": "The order was paid, so no reminder was needed.",
+      "preparing": "The order is being prepared.",
+      "proof_received": "The customer sent payment proof.",
+      "cancelled": "The order was cancelled.",
+      "meta_error": "WhatsApp reported an error and follow-ups to this customer were stopped."
+    },
+    "events": {
+      "scheduled": "Scheduled",
+      "rescheduled": "Rescheduled",
+      "cancelled": "Cancelled",
+      "skipped": "Skipped",
+      "blocked": "Blocked",
+      "sent": "Sent",
+      "delivered": "Delivered",
+      "read": "Read",
+      "failed": "Failed",
+      "opt_out": "Customer opted out",
+      "resolved_sent": "Confirmed as sent",
+      "unknown_outcome": "Outcome unknown",
+      "task_created": "Task created"
+    },
+    "order": {
+      "title": "Follow-ups",
+      "loading": "Loading…",
+      "none": "No follow-ups for this order yet.",
+      "loadFailed": "Follow-ups could not be loaded.",
+      "failed": "Could not update the follow-up.",
+      "cancelled": "Follow-up cancelled",
+      "resolved": "Thanks, recorded"
+    },
+    "activity": {
+      "recent": "Showing the latest {count} follow-ups.",
+      "filter": "Filter follow-ups",
+      "empty": "No follow-ups here.",
+      "filters": {
+        "all": "All",
+        "attention": "Needs attention",
+        "scheduled": "Scheduled",
+        "sent": "Sent"
+      }
+    },
+    "tasks": {
+      "intro": "These follow-ups were not sent automatically. Decide what to do and mark each one.",
+      "empty": "No open tasks. Everything is handled.",
+      "unknownContact": "Unknown customer",
+      "created": "Created {when}",
+      "note": "Note",
+      "notePlaceholder": "Optional note",
+      "done": "Mark done",
+      "dismiss": "Dismiss"
+    },
+    "rules": {
+      "intro": "A rule says when to remind a customer: after which order stage, how long to wait, and what to write.",
+      "new": "New rule",
+      "empty": "No rules yet. Create one to start. Rules are always saved switched off.",
+      "globalOff": "Follow-ups are switched off in Settings, so active rules will not run.",
+      "allProducts": "All products",
+      "unknownProduct": "Unknown product",
+      "after": "After {value} {unit}",
+      "example": "Example",
+      "exampleHelp": "This is placeholder text. Edit and save the rule before you can switch it on.",
+      "active": "Active",
+      "inactive": "Off",
+      "edit": "Edit",
+      "delete": "Delete",
+      "deleteTitle": "Delete this rule?",
+      "deleteBody": "Delete “{name}”? Scheduled follow-ups from it are not affected, and history is kept.",
+      "keep": "Keep it",
+      "deleted": "Rule deleted"
+    },
+    "editor": {
+      "title": "Follow-up rule",
+      "subtitle": "Saved rules stay switched off until you turn them on in the list.",
+      "name": "Rule name",
+      "stage": "When the order reaches",
+      "stageHelp": "The reminder is planned when the order enters this stage.",
+      "product": "For product",
+      "allProducts": "All products",
+      "delay": "Wait",
+      "delayUnit": "Unit",
+      "delayHelp": "Between 1 minute and 23 hours. It is never sent outside the customer’s 24-hour window.",
+      "units": {
+        "minutes": "minutes",
+        "hours": "hours"
+      },
+      "attempts": "Maximum attempts",
+      "message": "Message",
+      "variables": "Insert a variable",
+      "variablesHelp": "A message with an unknown or empty variable is never sent.",
+      "preview": "Preview with sample values",
+      "unknownVariables": "Unknown variables: {names}. The message would not be sent.",
+      "conditions": "Only send when",
+      "tagsPresent": "Customer has all these tags",
+      "tagsAbsent": "Customer has none of these tags",
+      "noTagSelected": "Any",
+      "noTags": "Create tags in Contacts to use conditions.",
+      "afterSend": "After sending",
+      "addTag": "Add tag",
+      "removeTag": "Remove tag",
+      "none": "None",
+      "createTask": "Create a task for the team",
+      "taskWhenBlocked": "Create a task when it cannot be sent",
+      "rearm": "Allow again after the customer replies",
+      "savedInactive": "Saving never switches a rule on.",
+      "cancel": "Cancel",
+      "save": "Save rule",
+      "errors": {
+        "name": "Enter a name (up to 120 characters).",
+        "text": "Write the message.",
+        "textLong": "The message is too long (maximum 1024 characters).",
+        "exampleText": "Replace the placeholder text that starts with [EXAMPLE.",
+        "tagOverlap": "A tag cannot be both required and excluded."
+      }
+    },
+    "settings": {
+      "enableTitle": "Turn on smart follow-ups",
+      "enabledNow": "On: active rules can send reminders.",
+      "disabledNow": "Off: nothing is scheduled or sent.",
+      "window": "Last send time (minutes after the customer’s last message)",
+      "windowHelp": "Between 60 and 1380. Never later than 23 hours.",
+      "maxPerOrder": "Maximum follow-ups per order",
+      "maxPerOrderHelp": "0 to 10.",
+      "minGap": "Minimum gap between follow-ups (minutes)",
+      "minGapHelp": "0 to 1380.",
+      "margin": "Free quota safety margin",
+      "marginHelp": "Messages kept in reserve so the free quota is never exceeded.",
+      "quietHours": "Quiet hours",
+      "quietFrom": "From",
+      "quietTo": "Until",
+      "timezone": "Time zone",
+      "timezoneHelp": "Used for quiet hours and for the monthly quota.",
+      "optOutWords": "Opt-out words",
+      "optOutWordsHelp": "Separate with commas. A customer sending one of these stops all follow-ups.",
+      "safetyNote": "Safety rules you cannot switch off here: only free service messages are used, nothing is sent when the quota is not confirmed, and Meta usage must be checked at least every {hours} hours.",
+      "save": "Save settings",
+      "discard": "Discard changes",
+      "adminOnly": "Only account admins can change these settings.",
+      "confirmTitle": "Turn on follow-ups?",
+      "confirmBody": "Customers can start receiving WhatsApp reminders from your active rules.",
+      "confirm1": "Only rules you switched on will run.",
+      "confirm2": "Messages go out only inside the customer’s free 24-hour window and free monthly quota.",
+      "confirm3": "You can turn this off at any time.",
+      "confirmCancel": "Not now",
+      "confirmEnable": "Turn on",
+      "errors": {
+        "window": "Enter 60 to 1380 minutes.",
+        "max": "Enter a whole number from 0 to 10.",
+        "gap": "Enter 0 to 1380 minutes.",
+        "margin": "Enter a whole number, 0 or more.",
+        "quiet": "Set both start and end.",
+        "timezone": "Enter a valid time zone such as Africa/Casablanca."
+      }
+    }
   }
 }
