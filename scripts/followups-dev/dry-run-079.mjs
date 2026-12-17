@@ -7,6 +7,22 @@ import fs from 'node:fs'
 import { connect, assertNotProd, REPO } from './db.mjs'
 
 assertNotProd()
+
+// Month boundary fixtures: two instants in the same UTC month but different local months.
+// Checked with Intl, independently of the database, before connecting.
+const TZ = 'Asia/Tokyo' // UTC+9, no DST
+const BOUNDARY = [
+  { at: '2001-01-31T14:30:00Z', local: '2001-01-31' },
+  { at: '2001-01-31T15:30:00Z', local: '2001-02-01' },
+]
+const localDate = new Intl.DateTimeFormat('en-CA', {
+  timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+})
+for (const { at, local } of BOUNDARY) {
+  const got = localDate.format(new Date(at))
+  if (got !== local) throw new Error(`Bad fixture: ${at} is ${got} in ${TZ}, expected ${local}`)
+}
+
 const sql = fs.readFileSync(`${REPO}/supabase/migrations/079_late_pricing.sql`, 'utf8')
 const c = await connect()
 let pass = 0
@@ -31,8 +47,8 @@ try {
   const A = acct.id
   const PHONE = acct.phone
   await c.query(
-    `insert into followup_settings (account_id, timezone) values ($1,'Africa/Casablanca')
-     on conflict (account_id) do update set timezone = excluded.timezone`, [A])
+    `insert into followup_settings (account_id, timezone) values ($1,$2)
+     on conflict (account_id) do update set timezone = excluded.timezone`, [A, TZ])
   const contact = (await one(
     `insert into contacts (user_id, account_id, phone, name)
      values ($1,$2,'2127'||lpad((random()*99999999)::int::text,8,'0'),'dry 079') returning id`,
@@ -88,9 +104,7 @@ try {
   await set(moved, `status = 'read', pricing_subtype = 'free_tier'`)
   check('delivered->read with pricing uses the delivery month, not now',
     (await count('2001-05-01')) === 1 && (await count(thisMonth)) === before + 2)
-  // 23:30 UTC on 31 Jan is already 00:30 on 1 Feb in Casablanca.
-  await free(await mk('delivered', '2001-01-31T23:30:00Z'))
-  await free(await mk('delivered', '2001-01-31T22:30:00Z'))
+  for (const { at } of BOUNDARY) await free(await mk('delivered', at))
   check('month boundary follows the account timezone',
     (await count('2001-02-01')) === 1 && (await count('2001-01-01')) === 1)
 

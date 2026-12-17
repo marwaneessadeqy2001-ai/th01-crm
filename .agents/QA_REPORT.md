@@ -67,3 +67,14 @@ SQL 079 findings (draft patch kept locally, not committed):
 - BLOCKING (079 draft, QA-003b): count_late_free_delivery() uses RAISE EXCEPTION / STRICT in a BEFORE UPDATE trigger, so missing whatsapp_config, blank phone, NULL delivered_at (all messages delivered before 078) or a quota-row account mismatch aborts the whole message UPDATE, losing the status advance. 078's trigger swallows errors (EXCEPTION WHEN OTHERS); 079 must do the same: skip the count, RETURN NEW, RAISE WARNING.
 - Dry run must add cases: NULL delivered_at, no whatsapp_config, account mismatch (each: UPDATE succeeds, no count), plus concurrent duplicate pricing on separate connections and a month boundary.
 - Non-blocking SQL: late pricing_type = free_entry_point does not confirm the CTWA window; late pricing is not propagated to followup_jobs (both conservative). Trigger order relies on the alphabetical name messages_count_late_free < messages_track_delivery; document it. 078 pre-existing: its error handler can leave quota_counted_at set after a rolled-back increment (under-count).
+
+### QA-004 — T-003 SQL 079 checkpoint — independent reviewer (relayed by the owner) — 2026-12-17 (transcribed by Claude Code)
+Commit reviewed: 09a3236
+Verdict: **changes_required** before DEV execution
+Findings:
+1. `dry-run-079.mjs` timezone fixture is wrong: Africa/Casablanca was UTC+0 on 2001-01-31, so 22:30Z and 23:30Z are both January (verified by the reviewer with Node Intl).
+2. `concurrency-079.mjs` cleanup: deletes a whole year of quota rows; must track and clean only test-owned fixtures, handle partial connection failures, wait for all concurrent operations to settle, and fail if cleanup leaves unexpected records.
+Scope: 078 to stay unchanged; 079 to be preserved unless a further defect is identified.
+Not tested: no database execution.
+
+Implementer response (Claude Code, not a QA verdict): both findings confirmed and fixed in the commit after 09a3236; re-review pending. 079 and 078 unchanged.

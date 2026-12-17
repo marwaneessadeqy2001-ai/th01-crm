@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated: 2026-12-17 by Claude Code (SQL 079 written, review checkpoint; no database execution).
+Last updated: 2026-12-17 by Claude Code (QA-004 script findings fixed; no database execution).
 
 ## Git state at handoff
 - Branch `th01/setup-fixes`. Application baseline `b8aea83`. Reviewed coordination commits: `0be992f` (setup) and `81641c9ead4fe8559a48810ffc15f6e8d6b0b90e` (QA-000 correction, independently reviewed in QA-001). A later commit records QA-001; run `git log --oneline -4` for its hash (a file cannot contain its own commit hash).
@@ -19,13 +19,14 @@ None.
 
 ## Exact next action (resume here)
 State: T-003 is in `review`. TypeScript already passed (QA-003); do not redo it. `supabase/migrations/079_late_pricing.sql` is new and **has never run on any database**. 078 is unchanged.
-1. Independent review of 079, `dry-run-079.mjs` and `concurrency-079.mjs` by an agent other than Claude Code; record the verdict in `QA_REPORT.md`.
+1. Independent re-review of the two scripts after QA-004 (`changes_required` on 09a3236; fixed, not yet re-verified). 079 itself is unchanged since 09a3236.
 2. Ask the owner to approve dev database execution. Then: dry run (rolled back), apply to dev, concurrency run (`scripts/followups-dev/README.md`). Needs `npm install --no-save pg`. Never production.
 3. Only with a passing verdict and passing dev runs: T-003 `done`.
 
 Review focus: trigger name order and the `-infinity` mask (078 must never count); `delivery_time_unknown` is permanent; `lock_timeout` covers only locks inside the function, and `statement_timeout` cancellation is not catchable; `auth.users` fixture insert in the dry run is unverified.
 
 Checks this session: `node --check` on both scripts; SQL and both PL/pgSQL bodies parsed (libpg-query, pg-query-emscripten, in scratchpad); typecheck pass; lint: only the known `custom-worker.ts` error; tests 2166 pass / 2 fail (`redeem-invitation-migration` = T-014; `ai/usage` truncation test failed once in the full run, passed 4/4 alone).
+QA-004 fix checks: `node --check` on both scripts; month-boundary dates checked with Intl (Asia/Tokyo); concurrency failure paths (partial connect, failed write, leftover counter row) run against a fake driver in the scratchpad. No database.
 Reference patches (`T003-*.patch`, untracked, ignored) are superseded. T-004 and T-014 not started.
 
 ## T-003 summary (details: root `PROJECT_STATUS.md` → "T-003 result")

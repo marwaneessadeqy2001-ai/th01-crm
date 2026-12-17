@@ -160,7 +160,7 @@
         "npm run lint",
         "npm test"
       ],
-      "review_status": "sql_079_awaiting_independent_review_db_untested",
+      "review_status": "qa_004_fixed_awaiting_rereview_db_untested",
       "owner_approval_required": false,
       "order": 3,
       "owner_approved": "2026-12-15 (Q-001)",
@@ -189,10 +189,16 @@
           "reviewer": "claude-code",
           "scope": "TypeScript status-only patch, static review",
           "verdict": "ts_pass"
+        },
+        {
+          "qa": "QA-004",
+          "reviewer": "independent (relayed by owner)",
+          "commit": "09a3236",
+          "verdict": "changes_required"
         }
       ],
       "required_changes": [
-        "Independent review of 079 and its test scripts",
+        "Independent re-review of the QA-004 script fixes",
         "Owner approval, then dev dry run and concurrency run"
       ],
       "non_blocking_limitations": [

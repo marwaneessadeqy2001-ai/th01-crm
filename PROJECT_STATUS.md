@@ -47,7 +47,7 @@ Goal: replace Garean (300 MAD/month) with 0 MAD setup and ≤ 50 MAD/month hosti
 - Morocco rates were not read; MAD is not a billing currency. Paid templates are out of scope.
 
 ### T-003 status (2026-12-17 checkpoint)
-TypeScript: pricing failures no longer block status writes; late and partial pricing are filled per null column (static review QA-003). **SQL:** `079_late_pricing.sql` is written and **awaiting independent review; never executed on any database** (parse-checked only). It counts each free-tier delivery once, in the delivery month, keeps 078 unchanged while masking its counting block, never fails the message update, and records skips in `messages.quota_error`. Checks: typecheck pass; suite 2166 pass / 2 fail (T-014, plus `ai/usage` which passes when run alone).
+TypeScript: pricing failures no longer block status writes; late and partial pricing are filled per null column (static review QA-003). **SQL:** `079_late_pricing.sql` is written and **awaiting independent re-review after QA-004 (test-script findings, fixed); never executed on any database** (parse-checked only). It counts each free-tier delivery once, in the delivery month, keeps 078 unchanged while masking its counting block, never fails the message update, and records skips in `messages.quota_error`. Checks: typecheck pass; suite 2166 pass / 2 fail (T-014, plus `ai/usage` which passes when run alone).
 
 Known limits: `delivered_at` is webhook processing time, not Meta's delivery time; rows delivered before 078 are never counted (reconciliation covers them); a failed count is retried only by a later status change or a manual update (see the 079 header); late pricing is not copied to `followup_jobs`; late `free_entry_point` does not confirm a CTWA window.
 
