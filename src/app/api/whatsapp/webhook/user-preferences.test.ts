@@ -6,18 +6,25 @@ type Row = Record<string, unknown>
 const h = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
   rpcCalls: [] as { fn: string; args: Row }[],
+  /** number of upcoming queries per table / opt-out rpc calls that fail with a returned error */
+  queryErrors: {} as Record<string, number>,
+  rpcErrors: 0,
   afterCallbacks: [] as (() => Promise<void> | void)[],
 }))
 
 function makeQuery(table: string) {
   const rows = (h.tables[table] ??= [])
+  const failing = () => {
+    if ((h.queryErrors[table] ?? 0) > 0) { h.queryErrors[table]--; return true }
+    return false
+  }
   const filters: ((r: Row) => boolean)[] = []
   const q = {
     select: () => q,
     eq: (c: string, v: unknown) => { filters.push((r) => r[c] === v); return q },
     in: (c: string, vs: unknown[]) => { filters.push((r) => vs.includes(r[c])); return q },
-    maybeSingle: async () => ({ data: rows.find((r) => filters.every((f) => f(r))) ?? null, error: null }),
-    then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: rows.filter((r) => filters.every((f) => f(r))), error: null }).then(resolve),
+    maybeSingle: async () => (failing() ? { data: null, error: { message: 'db down' } } : { data: rows.find((r) => filters.every((f) => f(r))) ?? null, error: null }),
+    then: (resolve: (v: unknown) => unknown) => Promise.resolve(failing() ? { data: null, error: { message: 'db down' } } : { data: rows.filter((r) => filters.every((f) => f(r))), error: null }).then(resolve),
   }
   return q
 }
@@ -29,7 +36,11 @@ vi.mock('next/server', () => ({
 vi.mock('@supabase/supabase-js', () => ({
   createClient: () => ({
     from: makeQuery,
-    rpc: async (fn: string, args: Row) => { h.rpcCalls.push({ fn, args }); return { data: true, error: null } },
+    rpc: async (fn: string, args: Row) => {
+      h.rpcCalls.push({ fn, args })
+      if (h.rpcErrors > 0) { h.rpcErrors--; return { data: null, error: { message: 'write failed' } } }
+      return { data: true, error: null }
+    },
   }),
 }))
 vi.mock('@/lib/automations/engine', () => ({ runAutomationsForTrigger: vi.fn(), resumeAwaitingReply: vi.fn() }))
@@ -68,6 +79,8 @@ describe('user_preferences webhook', () => {
     for (const level of ['error', 'warn', 'info'] as const) vi.spyOn(console, level).mockImplementation(() => {})
     h.afterCallbacks.length = 0
     h.rpcCalls.length = 0
+    h.queryErrors = {}
+    h.rpcErrors = 0
     forgetRejectedAppSecrets()
     vi.stubGlobal('fetch', vi.fn(metaOk))
     h.tables = {
@@ -93,6 +106,42 @@ describe('user_preferences webhook', () => {
   it('a wrongly signed delivery, or an unknown phone number, records nothing', async () => {
     await deliver('some-other-secret', entry('pn-1', [stop]))
     await deliver(SECRET, entry('pn-unknown', [stop]))
+    expect(h.rpcCalls).toEqual([])
+  })
+
+  const status = (r: unknown) => (r as { status?: number }).status ?? 200
+
+  it('T-015: a transient write failure is retried inside the request and answered 200, one opt-out', async () => {
+    h.rpcErrors = 1
+    const r = await deliver(SECRET, entry('pn-1', [stop]))
+    expect(status(r)).toBe(200)
+    expect(h.rpcCalls.map((c) => c.args.p_contact)).toEqual(['c1', 'c1']) // same idempotent call twice
+  })
+
+  it('T-015: a write that keeps failing answers 503 so Meta redelivers; the redelivery then succeeds without duplicates', async () => {
+    h.rpcErrors = 3
+    expect(status(await deliver(SECRET, entry('pn-1', [stop])))).toBe(503)
+    expect(h.rpcCalls).toHaveLength(3)
+    h.rpcCalls.length = 0
+    expect(status(await deliver(SECRET, entry('pn-1', [stop])))).toBe(200) // redelivery
+    expect(h.rpcCalls).toHaveLength(1)
+  })
+
+  it('T-015: a contact lookup that keeps failing is a 503, never "unmatched" and never a silent 200', async () => {
+    h.queryErrors.contacts = 99
+    expect(status(await deliver(SECRET, entry('pn-1', [stop])))).toBe(503)
+    expect(h.rpcCalls).toEqual([])
+  })
+
+  it('T-015: a failing account lookup is a 503, while a genuinely unknown phone number stays a 200', async () => {
+    h.queryErrors.whatsapp_config = 1
+    expect(status(await deliver(SECRET, entry('pn-1', [stop])))).toBe(503)
+    expect(status(await deliver(SECRET, entry('pn-unknown', [stop])))).toBe(200)
+    expect(h.rpcCalls).toEqual([])
+  })
+
+  it('T-015: a truly unmatched contact is a 200 (nothing to retry)', async () => {
+    expect(status(await deliver(SECRET, entry('pn-1', [{ ...stop, wa_id: '212699999999' }])))).toBe(200)
     expect(h.rpcCalls).toEqual([])
   })
 })

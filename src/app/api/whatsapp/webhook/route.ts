@@ -286,6 +286,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 })
   }
 
+  // Opt-outs are recorded BEFORE the response, so that a failure can be answered with 503 and Meta
+  // redelivers (a customer who stopped marketing must not be missed because of a transient database
+  // error). Redelivery is safe: every write is idempotent. Everything else keeps the ack-first flow.
+  const prefsFailed = await recordUserPreferences(body, signer)
+  const rest: { entry?: WhatsAppWebhookEntry[] } = {
+    ...body,
+    entry: body.entry?.map((e) => ({ ...e, changes: e.changes.filter((c) => c.field !== 'user_preferences') })),
+  }
+
   // Process AFTER the response so we ack Meta within their ~20s timeout
   // (a slow ack triggers Meta retries + duplicate inserts), while still
   // guaranteeing the work runs to completion.
@@ -302,13 +311,62 @@ export async function POST(request: Request) {
   // maxDuration).
   after(async () => {
     try {
-      await processWebhook(body, signer)
+      await processWebhook(rest, signer)
     } catch (error) {
       console.error('Error processing webhook:', error)
     }
   })
 
+  if (prefsFailed) return NextResponse.json({ error: 'Opt-out not recorded, retry' }, { status: 503 })
   return NextResponse.json({ status: 'received' }, { status: 200 })
+}
+
+/** Time the opt-out step may spend retrying before the webhook answers (Meta waits about 20 s). */
+const PREFERENCES_BUDGET_MS = 8_000
+
+/**
+ * Account for a signed phone_number_id, telling a database error (retryable) apart from "no such
+ * account" or a failed signature check (final). A lookup error must never look like an unknown number.
+ */
+async function resolveAccountForPreferences(
+  phoneNumberId: string | undefined,
+  signer: WebhookSigner
+): Promise<{ kind: 'ok'; accountId: string } | { kind: 'none' } | { kind: 'error' }> {
+  if (!phoneNumberId) return { kind: 'none' }
+  const { data, error } = await supabaseAdmin().from('whatsapp_config').select('*').eq('phone_number_id', phoneNumberId)
+  if (error) {
+    console.error('[webhook] user_preferences: account lookup failed:', phoneNumberId, error)
+    return { kind: 'error' }
+  }
+  if (!data || data.length !== 1) return { kind: 'none' }
+  if (!(await isSignedByAccountApp(supabaseAdmin(), data[0], signer))) return { kind: 'none' }
+  return { kind: 'ok', accountId: data[0].account_id }
+}
+
+/** Customer stopped marketing messages: record the opt-out (never a resume). True when something must be retried. */
+async function recordUserPreferences(body: { entry?: WhatsAppWebhookEntry[] }, signer: WebhookSigner): Promise<boolean> {
+  const deadline = Date.now() + PREFERENCES_BUDGET_MS
+  let retry = false
+  for (const entry of body.entry ?? []) {
+    for (const change of entry.changes ?? []) {
+      if (change.field !== 'user_preferences') continue
+      try {
+        const value = change.value as { metadata?: { phone_number_id?: string } } | undefined
+        const account = await resolveAccountForPreferences(value?.metadata?.phone_number_id, signer)
+        if (account.kind === 'error') { retry = true; continue }
+        if (account.kind === 'none') continue
+        const r = await processUserPreferences(supabaseAdmin(), account.accountId, change.value as unknown, { deadline })
+        if (r.failed > 0) {
+          console.error(`[webhook] user_preferences: ${r.failed} opt-out(s) not recorded, asking Meta to redeliver`)
+          retry = true
+        }
+      } catch (error) {
+        console.error('[webhook] user_preferences failed:', error)
+        retry = true
+      }
+    }
+  }
+  return retry
 }
 
 async function resolveAccountForPhoneNumber(
@@ -382,19 +440,8 @@ async function processWebhook(
         continue
       }
 
-      // Customer stopped marketing messages: record a follow-up opt-out (never a resume). The account
-      // comes from the signed phone_number_id; nothing else in the payload picks the tenant.
-      if (change.field === 'user_preferences') {
-        const prefAccountId = await resolveAccountForPhoneNumber(
-          (change.value as { metadata?: { phone_number_id?: string } } | undefined)?.metadata?.phone_number_id,
-          signer
-        )
-        if (prefAccountId) {
-          const r = await processUserPreferences(supabaseAdmin(), prefAccountId, change.value as unknown)
-          if (r.failed > 0) console.error(`[webhook] user_preferences: ${r.failed} opt-out(s) could not be recorded`)
-        }
-        continue
-      }
+      // user_preferences is handled before the response (see recordUserPreferences).
+      if (change.field === 'user_preferences') continue
 
       const value = change.value
 

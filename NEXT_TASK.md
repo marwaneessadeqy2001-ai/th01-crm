@@ -195,10 +195,6 @@ No `/register`, deregistration, migration, routing change or Garean change happe
 - Backups are on the VPS + one manual PC copy; no automatic off-site copy.
 - Upstream lint warnings (unused imports) untouched.
 
-- T-005 (pricing analytics reconciliation): code and mocked tests written; in independent review. Live verification items are listed in PROJECT_STATUS.md. Do not start T-006 before QA.
+- Status 2026-12-17 (supersedes older notes): **T-007 (UI) done** (QA-016 PASS, development scope). **T-006** in review, accepted for continued development (QA-013). **T-015** (opt-out reliability) in review, QA-017 next; it proceeds ahead of T-006 closure by owner exception. **T-005** deferred by the owner (QA-012 unresolved, reconciliation disabled), mandatory before production release and T-008. **T-008** (final acceptance) not started: needs T-005, T-006 and T-015 done.
 
-- T-005 deferred by the owner (QA-012 findings unresolved, reconciliation disabled); mandatory before production release and final acceptance (T-008 depends on it).
-- T-006 (order-stage step, opt-out webhook): implemented, in independent review. T-007 (UI) may start after T-006 QA; it does not depend on T-005.
 
-- WIP 2026-12-17: T-007 UI in progress (see `.agents/HANDOFF.md` WIP checkpoint). T-015 (opt-out reliability) tracked, release-blocking. T-005 deferred, release-blocking.
-- T-007 now in independent review (QA-014 next). Then T-015, then T-008 (needs T-005).

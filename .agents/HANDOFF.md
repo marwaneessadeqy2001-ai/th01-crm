@@ -1,8 +1,11 @@
 # Handoff
 
-Last updated: 2026-12-17 by Claude Code (QA-015 fixes for T-007, in review for QA-016).
+Last updated: 2026-12-17 by Claude Code (T-007 done; T-015 implemented, in review for QA-017).
 
-## T-007 QA-015 fixes (latest): in review, next is QA-016
+## T-015 in review (latest): next is QA-017
+Active editor: none. T-007 is **done** (QA-016 PASS, development scope). T-015 (opt-out reliability, QA-013) is in `review`; owner exception: developed while T-006 is still in review (T-006 not closed). Changes: strict contact and account lookups (errors never look unmatched), opt-outs recorded before the webhook response with 3 bounded retries, 503 on persistent failure so Meta redelivers (idempotent SQL). Files: `src/lib/followups/user-preferences.ts`, `src/app/api/whatsapp/webhook/route.ts` (+ tests). Evidence and residual risks (no durable queue; signature-check outage counted final; whole-payload redelivery) in QA_REPORT.md under QA-016. Checks: tsc, eslint clean; npm test 2348 pass, 1 known fail (T-014). **Exact next action:** independent review QA-017; owner decides whether a durable queue migration is wanted. Not started: T-008 (needs T-005, T-006, T-015). No migration, no database write, no live Meta, nothing deployed.
+
+## T-007 QA-015 fixes (earlier, now done)
 Active editor: none. QA-015 (changes_required on 99b5562) recorded in QA_REPORT.md with the fix summary: settings writes now come from `settingsWrite` (save omits `enabled` and the safety fields; enable upserts enabled=true; disable updates only enabled), and the quota month is picked at render time from a ticking clock with reload on focus/visibility. 12 new tests. Checks: tsc, eslint clean; npm test 2334 pass, 2 fail (T-014; ai/usage load-dependent, passes alone). Not tested: component timers/listeners, real Supabase, two-browser manual check. Exact next action: independent review QA-016. No migration, no database write, nothing deployed.
 
 ## T-007 QA-014 fixes (earlier)

@@ -400,7 +400,7 @@
       "title": "Remaining Phase 5.3 UI",
       "description": "Settings Follow-ups, rule editor, order dialog Follow-ups tab, manual task list, log and delivery view; screens at 1280/375/320.",
       "priority": "medium",
-      "status": "review",
+      "status": "done",
       "assigned_agent": "claude-code",
       "suggested_agent": "codex",
       "depends_on": [
@@ -416,20 +416,22 @@
         "messages (i18n)",
         "tests"
       ],
-      "related_commits": [],
+      "related_commits": [
+        "c81d2fc"
+      ],
       "required_tests": [
         "typecheck",
         "lint",
         "test",
         "visual check at three widths"
       ],
-      "review_status": "awaiting_independent_qa (QA-016)",
+      "review_status": "passed_qa_016_development_scope",
       "owner_approval_required": false,
       "order": 7,
       "release_requires": [
         "T-005"
       ],
-      "progress_note": "QA-015 changes_required fixed; awaiting QA-016.",
+      "progress_note": "Done for development scope (QA-016 PASS on c81d2fc). Release still requires T-005.",
       "results": {
         "checks": "tsc clean; eslint clean on changed paths; npm test 2311 pass, 1 known fail (T-014); ui-model 17 tests",
         "visual": "320 and 375, LTR and RTL, full and empty data, 6 views: 48 combinations, no horizontal overflow (CDP emulation); see QA_REPORT QA-013 implementer block",
@@ -437,7 +439,7 @@
         "qa014_fix": "4 findings fixed; 22 regression tests in ui-model.test.ts; tsc, eslint clean; npm test 2326 pass, 1 known fail (T-014)",
         "qa015_fix": "stale-tab reactivation and month rollover fixed; 12 new tests (ui-model 41); tsc, eslint clean; npm test 2334 pass, 2 known/load-dependent fails"
       },
-      "blocker": "Independent QA (QA-016) of the QA-015 fixes."
+      "blocker": null
     },
     {
       "id": "T-008",
@@ -641,8 +643,8 @@
       "title": "Opt-out reliability (QA-013)",
       "description": "Contact lookup DB errors must not look like unmatched contacts; failed opt-out writes need guaranteed recovery (retry/queue). Mandatory before T-008 final acceptance and production release.",
       "priority": "high",
-      "status": "pending",
-      "assigned_agent": null,
+      "status": "review",
+      "assigned_agent": "claude-code",
       "suggested_agent": "claude-code",
       "depends_on": [
         "T-006"
@@ -655,11 +657,21 @@
       ],
       "allowed_scope": [
         "src/lib/followups/user-preferences.ts",
-        "src/app/api/whatsapp/webhook/"
+        "src/app/api/whatsapp/webhook/",
+        "src/lib/followups/user-preferences.test.ts"
       ],
       "related_commits": [
         "1d1645d"
-      ]
+      ],
+      "review_status": "awaiting_independent_qa (QA-017)",
+      "blocker": "Independent QA (QA-017).",
+      "dependency_exception": "Owner approved development of T-015 while T-006 is still in review (2026-12-17). T-006 is not closed by this; T-015 cannot be done before QA-017, and T-008 needs both.",
+      "results": {
+        "unit_tests": "user-preferences 16 (9 new failure scenarios), webhook route 5 new (503 on persistent failure, redelivery)",
+        "checks": "tsc clean; eslint clean on changed paths; npm test 2348 pass, 1 known fail (T-014)",
+        "migration": "none needed for this scope; durable queue would need one (owner decision)",
+        "not_run": "real Meta redelivery, real database, handset"
+      }
     }
   ]
 }

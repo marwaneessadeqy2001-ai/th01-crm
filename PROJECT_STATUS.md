@@ -374,5 +374,5 @@ Measured CPU on Cloudflare: webhook 3–6 ms; health 5–9 ms; login page 32–2
 3. Simplify and customize TH01 CRM (branding, Darija-first UI text, remove unused modules) without breaking WACRM features. Re-run `npm run typecheck` and `npm test` after each change.
 4. Design a hybrid AI sales agent (Darija, Arabizi, French): rules and flows first, with AI fallback and human handoff. Not enabled until approved.
 
-- 2026-12-17: T-007 (Smart Follow-ups UI) in progress, WIP checkpoint committed; not reviewed. T-015 opened (QA-013). Details in `.agents/HANDOFF.md`.
-- 2026-12-17: T-007 complete and in independent review. Responsive check at 320/375 (LTR, RTL, empty states) found no overflow; tsc, eslint clean; npm test 2311 pass, 1 known fail (T-014). Not tested: component tests, Arabic shaping, real device/data. See QA-013 implementer block.
+- 2026-12-17: T-007 (Smart Follow-ups UI) **done**: QA-014 and QA-015 findings fixed, QA-016 PASS on c81d2fc (development scope; mocked Supabase payloads and month rollover checked; browser timers and a real database not tested). Responsive check at 320/375 (LTR, RTL, empty states) found no overflow.
+- 2026-12-17: T-015 (opt-out reliability, QA-013) implemented, in independent review (QA-017). A lookup error is never "unmatched"; opt-outs are recorded before the webhook response with bounded retries, and a persistent failure answers 503 so Meta redelivers (idempotent). No migration, nothing deployed. Started ahead of T-006 closure by owner exception.
