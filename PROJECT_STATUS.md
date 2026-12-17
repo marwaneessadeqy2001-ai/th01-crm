@@ -375,3 +375,4 @@ Measured CPU on Cloudflare: webhook 3–6 ms; health 5–9 ms; login page 32–2
 4. Design a hybrid AI sales agent (Darija, Arabizi, French): rules and flows first, with AI fallback and human handoff. Not enabled until approved.
 
 - 2026-12-17: T-007 (Smart Follow-ups UI) in progress, WIP checkpoint committed; not reviewed. T-015 opened (QA-013). Details in `.agents/HANDOFF.md`.
+- 2026-12-17: T-007 complete and in independent review. Responsive check at 320/375 (LTR, RTL, empty states) found no overflow; tsc, eslint clean; npm test 2311 pass, 1 known fail (T-014). Not tested: component tests, Arabic shaping, real device/data. See QA-013 implementer block.

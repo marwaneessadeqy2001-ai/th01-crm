@@ -201,3 +201,4 @@ No `/register`, deregistration, migration, routing change or Garean change happe
 - T-006 (order-stage step, opt-out webhook): implemented, in independent review. T-007 (UI) may start after T-006 QA; it does not depend on T-005.
 
 - WIP 2026-12-17: T-007 UI in progress (see `.agents/HANDOFF.md` WIP checkpoint). T-015 (opt-out reliability) tracked, release-blocking. T-005 deferred, release-blocking.
+- T-007 now in independent review (QA-014 next). Then T-015, then T-008 (needs T-005).

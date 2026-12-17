@@ -383,7 +383,7 @@
         "lint",
         "test"
       ],
-      "review_status": "awaiting_independent_qa",
+      "review_status": "accepted_for_continued_development_qa013_see_T-015",
       "owner_approval_required": false,
       "order": 6,
       "release_requires": [
@@ -400,8 +400,8 @@
       "title": "Remaining Phase 5.3 UI",
       "description": "Settings Follow-ups, rule editor, order dialog Follow-ups tab, manual task list, log and delivery view; screens at 1280/375/320.",
       "priority": "medium",
-      "status": "in_progress",
-      "assigned_agent": null,
+      "status": "review",
+      "assigned_agent": "claude-code",
       "suggested_agent": "codex",
       "depends_on": [
         "T-006"
@@ -423,13 +423,19 @@
         "test",
         "visual check at three widths"
       ],
-      "review_status": "not_started",
+      "review_status": "awaiting_independent_qa",
       "owner_approval_required": false,
       "order": 7,
       "release_requires": [
         "T-005"
       ],
-      "progress_note": "WIP checkpoint 2026-12-17: UI, i18n, nav, preview route implemented; narrow-width visual check, full tests, QA-013 record pending. See .agents/HANDOFF.md."
+      "progress_note": "Implementation and responsive check complete; awaiting independent review.",
+      "results": {
+        "checks": "tsc clean; eslint clean on changed paths; npm test 2311 pass, 1 known fail (T-014); ui-model 17 tests",
+        "visual": "320 and 375, LTR and RTL, full and empty data, 6 views: 48 combinations, no horizontal overflow (CDP emulation); see QA_REPORT QA-013 implementer block",
+        "not_run": "React component tests; Arabic shaping; real data/device; handset"
+      },
+      "blocker": "Independent QA."
     },
     {
       "id": "T-008",

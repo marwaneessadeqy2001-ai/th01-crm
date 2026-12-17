@@ -1,8 +1,12 @@
 # Handoff
 
-Last updated: 2026-12-17 by Claude Code (T-005 deferred by owner; T-006 implemented, in review).
+Last updated: 2026-12-17 by Claude Code (T-007 responsive check done, T-007 in review).
 
-## WIP CHECKPOINT 2026-12-17 (Claude Code) — T-007 UI in progress, resume here
+## T-007 in review (latest, supersedes the WIP checkpoint below)
+Active editor: none. T-007 `review`: UI complete; responsive check at 320 and 375 (LTR, RTL, full and empty data, 6 views = 48 combinations) found no overflow, so no layout fix was needed. Evidence and limits: QA_REPORT.md QA-013 (implementer block, not a QA verdict). QA-013 itself (T-006 review) is recorded as relayed; the reviewer full text is still to be attached. tsc and eslint clean; npm test 2311 pass, 1 known fail (T-014).
+**Exact next action:** independent review of T-007 (record as QA-014). Then T-015 (opt-out reliability, release-blocking), then T-008 (also needs T-005). No migration, nothing deployed, no real message.
+
+## WIP CHECKPOINT (historical) 2026-12-17 (Claude Code) — T-007 UI in progress, resume here
 Active editor: none (released). T-007 status `in_progress`; T-005 `changes_required` (deferred, release-blocking); T-006 accepted for continued development (QA-013), release-blocking issue tracked as T-015 (opt-out reliability: contact-lookup DB errors can look unmatched; failed opt-out writes only logged, no guaranteed recovery). QA-013 text transcribed from the owner message; not yet written into QA_REPORT.md.
 **T-007 done so far (uncommitted before this WIP commit, now in it):** pure model `src/lib/followups/ui-model.ts` (+17 tests pass); components in `src/components/followups/` (types, status-badge, job-card, settings-panel, quota-panel, rule-editor, rules-panel, tasks-panel, activity-panel, followups-view, followups-page, order-followups); route `src/app/(dashboard)/followups/page.tsx`; nav (sidebar, header, middleware protectedPaths); OrderDialog now embeds OrderFollowups; full `Followups` i18n namespace in en/es/pt/ko (223 keys, parity script OK); dev-only mock preview `src/app/dev-preview/followups/` (404 in production).
 **Checks run:** tsc clean; eslint clean on changed paths; vitest i18n + middleware + ui-model: 76 pass. Full suite NOT re-run since 1d1645d (then 2292 pass, 2 known failures: T-014 redeem-invitation, ai/usage load-dependent).

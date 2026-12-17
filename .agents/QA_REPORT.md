@@ -128,3 +128,15 @@ Implementer response (Claude Code, not a QA verdict; re-review pending): fixed i
 Commit reviewed: 0834f18
 Verdict: **changes_required, findings UNRESOLVED.** The owner temporarily deferred T-005 (reconciliation stays disabled, fail-closed behaviour preserved, no paid fallback). The reviewer's finding text was not part of the message relayed to Claude Code, so it is not transcribed here; the reviewer's own QA-012 report is the source and must be attached before T-005 is resumed.
 Owner decision: T-006 and T-007 may be developed independently of T-005. **T-005 stays mandatory before production release and final acceptance** (T-008 now depends on it).
+
+### QA-013 — T-006 order-stage step and opt-out webhook — independent reviewer (relayed by the owner) — 2026-12-17 (transcribed by Claude Code)
+Commit reviewed: 1d1645d
+Verdict (as relayed): T-006 accepted for continued development, **not final**. Release-blocking findings are tracked as T-015: (1) a contact-lookup database error can look like an unmatched contact; (2) a failed opt-out write is only logged, with no guaranteed recovery (retry or queue).
+Not transcribed: the reviewer's own QA-013 text was relayed only as this summary (it is also the source for the T-015 acceptance criteria). Attach the reviewer's full report here before T-006 or T-015 is set to `done`.
+Owner decision: T-007 (UI) may proceed; T-015 is mandatory before T-008 and production release.
+
+#### T-007 implementer verification, 2026-12-17 (Claude Code; NOT a QA verdict, T-007 awaits independent review)
+Commit: the one following 3ced012. Widths 320 and 375, LTR and RTL, full mock data and empty state, tabs overview / rules / tasks / activity / settings / order: 48 combinations, checked with Chrome DevTools Protocol viewport emulation (mobile mode) against the dev-only mock route `/dev-preview/followups`. Result: document scrollWidth equals viewport width in all 48; no element sticks out of the viewport outside a clipping or scrolling container. Screenshots of 320 LTR order, 320 RTL rules, 320 RTL empty rules and 320 settings were read by eye: no clipping, wrapping and spacing readable, tap rows intact, empty states present.
+Observations (not defects): the tab bar scrolls horizontally on purpose, so at 320 the last tab is partly cut until scrolled; the RTL runs flip layout and alignment but still show English text because only en/es/pt/ko exist, so Arabic text shaping was not exercised; punctuation sits on the visual left in RTL for the same reason. No layout fix was needed; the earlier `min-w-0` / `overflow-x-clip` change in followups-view.tsx was sufficient.
+Checks: `npx tsc --noEmit` clean; eslint clean on src/components/followups, src/lib/followups, src/app/dev-preview, the followups route; `npm test`: 2311 pass, 1 fail (the known T-014 `redeem-invitation-migration`; `ai/usage` passed this run).
+Not tested: React component tests (none written), real device or Safari, a logged-in dashboard page with real data, dark/light comparison beyond the dark preview, handset, any real Meta call. No migration, nothing deployed.
