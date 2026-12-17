@@ -1,8 +1,11 @@
 # Handoff
 
-Last updated: 2026-12-17 by Claude Code (QA-020 recorded; T-014 draft reviewed, QA-021, not applied).
+Last updated: 2026-12-17 by Claude Code (T-006/T-015 closed for dev scope; T-014 DEV dry run QA-022).
 
-## QA-020 / QA-021 (latest)
+## T-014 DEV dry run, QA-022 (latest)
+Active editor: none. Owner accepted the QA-012/QA-013 supplements (ChatGPT Work, `.next/TH01-QA-7594433.md`) as replacements; recorded in QA_REPORT.md; T-006 and T-015 are `done` for development scope (release still needs T-005). T-014: `scripts/followups-dev/dry-run-080.mjs` ran the reviewed candidate inside a rolled-back DEV transaction: 119/119, rollback verified from a new connection (counts, functions, triggers, migrations, users identical). 080 is NOT in `supabase/migrations` and NOT applied anywhere; concurrency test deferred (needs a committed migration). **Exact next action:** independent QA of QA-022; owner decision to add 080 as a real migration and apply it to DEV (then production only with approval). T-005 live verification and T-008 gates unchanged.
+
+## QA-020 / QA-021 (earlier)
 Active editor: none. QA-020 PASS (dev scope) recorded; T-005 stays `review`, awaiting live verification. T-014: Codex's draft patch (`.next/T014-7594433/T014-review.patch`, migration 080) reviewed statically as QA-021: PASS, NOT applied (the patch was applied only to a scratch copy outside the repo to run the tests). Next: owner decides; before any apply, run the dev-DB dry run listed in QA-021 and keep the order after 078 and 079; consider the optional dependency guard. T-014 is not claimed or implemented by this session. No migration created, no database executed, nothing deployed.
 
 ## T-005 QA-019 fix (earlier, passed QA-020)

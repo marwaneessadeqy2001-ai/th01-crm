@@ -195,6 +195,6 @@ No `/register`, deregistration, migration, routing change or Garean change happe
 - Backups are on the VPS + one manual PC copy; no automatic off-site copy.
 - Upstream lint warnings (unused imports) untouched.
 
-- Status 2026-12-17 (supersedes older notes): **T-007 done** (QA-016). **T-015** passed QA-018 (dev scope), formal closure needs the full QA-013 report. **T-006** in review (accepted for continued development, QA-013). **T-005** resumed, in review (QA-019): QA-012 supplemental findings fixed; reconciliation stays off by default; live Meta check and dev RPC check need separate owner approval. **T-008** not started: needs T-005, T-006 and T-015 done.
+- Status 2026-12-17 (supersedes older notes): **T-006, T-007 and T-015 are done for development scope** (QA-016, QA-018, QA-013 supplement accepted by the owner). **T-005** in review (QA-020 PASS dev scope), awaiting owner-approved live read-only Meta verification and a DEV RPC check; reconciliation off by default. **T-014** in review: QA-022 DEV dry run of candidate 080 passed 119/119 with rollback verified; 080 is not installed; adding it as a real migration and any DEV/production application need owner approval, then independent QA.  **T-008** not started: needs T-005 done.
 
 

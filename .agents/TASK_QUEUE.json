@@ -363,7 +363,7 @@
       "title": "Remaining Phase 5.3 automation: order-stage step and opt-out webhook",
       "description": "Automation step Order stage calling order_write (bots capped at proof_received); user_preferences webhook (stop) calling followup_opt_out_set.",
       "priority": "medium",
-      "status": "review",
+      "status": "done",
       "assigned_agent": "claude-code",
       "suggested_agent": "claude-code",
       "depends_on": [
@@ -385,7 +385,7 @@
         "lint",
         "test"
       ],
-      "review_status": "accepted_for_continued_development_qa013_see_T-015",
+      "review_status": "passed_qa_013_supplement_and_qa_018_development_scope",
       "owner_approval_required": false,
       "order": 6,
       "release_requires": [
@@ -395,7 +395,8 @@
         "unit_tests": "order-stage 8, validate 1, user-preferences 8, webhook route 3 (all mocked)",
         "not_run": "no real Meta call, no database call (order_write and followup_opt_out_set exercised through mocks only)"
       },
-      "blocker": "Independent QA."
+      "blocker": null,
+      "progress_note": "Closed for development scope by owner decision 2026-12-17 (QA-013 supplement accepted as replacement for the missing text). Release still requires T-005."
     },
     {
       "id": "T-007",
@@ -619,8 +620,8 @@
       "title": "redeem_invitation check does not cover migration 078 tables",
       "description": "redeem-invitation-migration.test.ts fails on the baseline: 9 account-scoped tables added by migration 078 are not checked before the old account is deleted. Found during T-003 testing. Not fixed.",
       "priority": "medium",
-      "status": "pending",
-      "assigned_agent": null,
+      "status": "review",
+      "assigned_agent": "claude-code",
       "suggested_agent": "claude-code",
       "depends_on": [],
       "acceptance_criteria": [
@@ -631,22 +632,24 @@
         "supabase/migrations (new file)",
         "related test"
       ],
-      "related_commits": [],
+      "related_commits": [
+        "ebb59d0 (QA-021 review of the draft)"
+      ],
       "required_tests": [
         "npm test",
         "dry run on dev DB"
       ],
-      "review_status": "draft_patch_reviewed_qa_021_pass_static; not applied",
+      "review_status": "dev_dry_run_pass_qa_022; migration not installed",
       "owner_approval_required": true,
       "order": 14,
-      "progress_note": "Codex draft .next/T014-7594433/T014-review.patch (migration 080) passed static review QA-021. Not applied. Dev-DB dry run and owner approval still required."
+      "progress_note": "QA-022: DEV transactional dry run of the reviewed candidate 119/119, rolled back and independently verified. Concurrency test deferred (needs committed migration). Migration 080 not added to supabase/migrations and not applied; owner approval needed for that."
     },
     {
       "id": "T-015",
       "title": "Opt-out reliability (QA-013)",
       "description": "Contact lookup DB errors must not look like unmatched contacts; failed opt-out writes need guaranteed recovery (retry/queue). Mandatory before T-008 final acceptance and production release.",
       "priority": "high",
-      "status": "review",
+      "status": "done",
       "assigned_agent": "claude-code",
       "suggested_agent": "claude-code",
       "depends_on": [
@@ -669,8 +672,8 @@
       "related_commits": [
         "1d1645d"
       ],
-      "review_status": "passed_qa_018_development_scope; formal closure needs the full QA-013 report attached",
-      "blocker": "Attach the reviewer full QA-013 report before closing T-015 or T-006.",
+      "review_status": "passed_qa_013_supplement_and_qa_018_development_scope",
+      "blocker": null,
       "dependency_exception": "Owner approved development of T-015 while T-006 is still in review (2026-12-17). T-006 is not closed by this; T-015 cannot be done before QA-017, and T-008 needs both.",
       "results": {
         "unit_tests": "user-preferences 16 (9 new failure scenarios), webhook route 5 new (503 on persistent failure, redelivery)",
@@ -678,7 +681,8 @@
         "migration": "none needed for this scope; durable queue would need one (owner decision)",
         "not_run": "real Meta redelivery, real database, handset",
         "qa017_fix": "app-binding verdicts (verified/rejected/unverifiable) and one shared deadline; 876 targeted tests pass; tsc, eslint clean"
-      }
+      },
+      "progress_note": "Closed for development scope by owner decision 2026-12-17 (QA-013 supplement accepted as replacement for the missing text). Release still requires T-005."
     }
   ]
 }
