@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/automations/admin-client'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { persistBotMessage, resolveEngineRecipient, sendWithPhoneVariants } from '@/lib/whatsapp/engine-send'
 import { sendTextMessage } from '@/lib/whatsapp/meta-api'
+import { applyPendingMessageStatuses } from '@/lib/whatsapp/message-status-sync'
 import { firstName } from './core'
 import type { PreparedSend, RunnerDeps } from './runner'
 
@@ -37,12 +38,22 @@ export function productionDeps(db: SupabaseClient = supabaseAdmin()): RunnerDeps
       return {
         execute: () => sendWithPhoneVariants(db, recipient, async (phone) =>
           (await sendTextMessage({ phoneNumberId: config.phone_number_id, accessToken, to: phone, text })).messageId),
-        persist: (wamid) => persistBotMessage(db, {
-          accountId: job.account_id,
-          conversationId: job.conversation_id,
-          row: { content_type: 'text', content_text: text, message_id: wamid, status: 'sent' },
-          lastMessageText: text,
-        }),
+        // Idempotent: a retry after a lost reply must not create a second row.
+        persist: async (wamid) => {
+          const { data: existing } = await db.from('messages').select('id')
+            .eq('conversation_id', job.conversation_id).eq('message_id', wamid).limit(1)
+          if (existing?.length) return
+          await persistBotMessage(db, {
+            accountId: job.account_id,
+            conversationId: job.conversation_id,
+            row: { content_type: 'text', content_text: text, message_id: wamid, status: 'sent' },
+            lastMessageText: text,
+          })
+        },
+        // Same replay the manual send path does: a delivered/read/failed webhook that beat the row.
+        replay: async (wamid) => {
+          await applyPendingMessageStatuses(db, job.account_id, wamid)
+        },
       }
     },
   }

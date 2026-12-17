@@ -21,13 +21,24 @@ import {
  * payment stage). The runner only does what claim_due returns, and never
  * resends: once begin_send has succeeded, anything but a definite answer is
  * recorded as an unknown outcome for a person to verify.
+ *
+ * After Meta accepts, the order is fixed (QA-007):
+ *   1. followup_record_result   links the job to the wamid
+ *   2. persist                  inserts the messages row (idempotent)
+ *   3. replay                   applies statuses that arrived before the row existed
+ * Meta's delivered/read/failed webhook can arrive at any point. Before step 2 it is
+ * parked; from step 2 on it updates the row and migration 078 finds the job through
+ * the wamid, which is why the job is linked first. Step 3 replays whatever was parked.
+ * No step after 1 can cause a resend.
  */
 
 export interface PreparedSend {
   /** Calls Meta through the outbound guard. Throws on any failure. */
   execute(): Promise<string>
-  /** Stores the outgoing message row once Meta accepted it. */
+  /** Stores the outgoing message row once Meta accepted it. Idempotent: safe to call again. */
   persist(wamid: string): Promise<void>
+  /** Applies delivery statuses parked before the row existed. Idempotent. */
+  replay(wamid: string): Promise<void>
 }
 
 export interface RunnerDeps {
@@ -160,29 +171,50 @@ export async function runFollowups(deps: RunnerDeps): Promise<RunSummary> {
       result = classifySendError(err)
     }
 
-    if (result.outcome === 'accepted') {
-      // Meta has it. A storage failure must not turn this into a resend.
-      for (let attempt = 1; attempt <= 2; attempt++) {
-        try {
-          await prepared.persist(result.wamid)
-          break
-        } catch (err) {
-          if (attempt === 2) s.errors.push(`${job.job_id} persist: ${errMsg(err)}`)
-        }
+    if (result.outcome !== 'accepted') {
+      await record(job, result)
+      return
+    }
+
+    // Meta has it. Nothing below may resend; each step has its own failure handling.
+    let recordError: unknown = null
+    try {
+      await record(job, result)
+    } catch (err) {
+      recordError = err // still store the message row, then surface it
+    }
+    const stored = await retry(() => prepared!.persist(result.wamid), `${job.job_id} persist`)
+    if (stored) await retry(() => prepared!.replay(result.wamid), `${job.job_id} replay`)
+    if (recordError) throw recordError
+    await applyOtherActions(job, actions)
+  }
+
+  async function retry(step: () => Promise<void>, label: string): Promise<boolean> {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        await step()
+        return true
+      } catch (err) {
+        if (attempt === 2) s.errors.push(`${label}: ${errMsg(err)}`)
       }
     }
-    await record(job, result)
-    if (result.outcome === 'accepted') await applyOtherActions(job, actions)
+    return false
   }
 
   async function record(job: ClaimedJob, r: SendOutcome) {
-    await rpc<string>('followup_record_result', {
+    const args = {
       p_job: job.job_id,
       p_outcome: r.outcome,
       p_wamid: r.outcome === 'accepted' ? r.wamid : null,
       p_reason: r.outcome === 'accepted' ? null : r.reason,
       p_error_code: r.outcome === 'rejected' ? r.errorCode : null,
-    })
+    }
+    // Recording is idempotent (a second call on a closed job is "ignored"), so one retry is safe.
+    try {
+      await rpc<string>('followup_record_result', args)
+    } catch {
+      await rpc<string>('followup_record_result', args)
+    }
     if (r.outcome === 'accepted') s.sent++
     else if (r.outcome === 'blocked') s.blocked++
     else if (r.outcome === 'rejected') s.rejected++

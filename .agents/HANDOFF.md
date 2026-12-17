@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated: 2026-12-17 by Claude Code (T-004 runner written, fake-Meta E2E 26/26 on dev; in review).
+Last updated: 2026-12-17 by Claude Code (QA-007 race fixed; awaiting re-review).
 
 ## Git state at handoff
 - Branch `th01/setup-fixes`. Application baseline `b8aea83`. Reviewed coordination commits: `0be992f` (setup) and `81641c9ead4fe8559a48810ffc15f6e8d6b0b90e` (QA-000 correction, independently reviewed in QA-001). A later commit records QA-001; run `git log --oneline -4` for its hash (a file cannot contain its own commit hash).
@@ -19,11 +19,11 @@ None.
 
 ## Exact next action (resume here)
 State: T-003 is **done** (QA-006). T-004 (follow-up runner) is in `review`: code in `src/lib/followups/`, cron wiring in `src/app/api/automations/cron/route.ts`, E2E in `scripts/followups-dev/e2e-followup-runner.test.ts`. Nothing deployed; no migration added; production, VPS and Garean untouched.
-1. Independent QA of T-004 (record as QA-007). Review focus: the "never resend" classification in `core.ts` (`classifySendError`), that nothing can send before `followup_begin_send`, kill-switch behaviour (claims nothing), `set_order_stage` not executed, a hung request not cancelled, the E2E's isolation (fetch restriction, cleanup).
+1. Independent re-review of the QA-007 fix (record as QA-008). QA-007 (`changes_required` on 00cd5b0, early delivery webhook race) is recorded; the fix is in the next commit. Focus: order record -> persist -> replay in `runner.ts`, idempotent insert and replay in `deps.ts`, the six webhook-timing E2E tests (they fail on the old runner and pass on the fix), plus the earlier list: `classifySendError`, nothing before `followup_begin_send`, kill switch claims nothing, `set_order_stage` not executed, hung request not cancelled.
 2. Only with a passing verdict: T-004 `done`. Production later needs separate owner approval: apply 078 + 079 together, then deploy with the kill switch ON; turning follow-ups on per account stays a separate step.
 3. Next in `NEXT_TASK.md`: daily `pricing_analytics` reconciliation (until then shared-number follow-ups block as quota_uncertain), then the order-stage automation step, UI, handset test. None started.
 
-Checks: typecheck pass; lint clean on changed files (repo: known `custom-worker.ts` error); suite 2196 pass + 1 known failure (T-014); 29 unit tests; E2E 26/26 three runs; dev verified clean afterwards (no fixtures, dev at 079).
+Checks: typecheck pass; lint clean on changed files (repo: known `custom-worker.ts` error); suite 2199 pass, failures: T-014 and the `ai/usage` truncation test (load-dependent, passes alone); 33 unit tests; E2E 33/33 twice after the fix; dev verified clean (no fixtures, dev at 079). No migration, nothing deployed.
 
 ## T-003 summary (details: root `PROJECT_STATUS.md` → "T-003 result")
 Pricing (type, category, subtype, pricing_model) from Meta status webhooks is parsed, stored with the status update and parked with early statuses. Files: message-status-sync.ts(+test), webhook/route.ts, route.test.ts, account-scope.test.ts (mock only).

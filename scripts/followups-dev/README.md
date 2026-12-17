@@ -37,5 +37,5 @@ locked counter row.
 DEV only, fake Meta, no real message possible (`fetch` is replaced: only the dev database and the fixture's fake Graph endpoint are reachable). It creates one disposable account and deletes it, and fails if anything is left or another account changed. It refuses to start if dev already has live follow-up jobs, or if the Supabase URL is the production one.
 
 ```
-npx vitest run --config vitest.followups-e2e.config.ts   # 26 tests, about 1 minute; not part of npm test
+npx vitest run --config vitest.followups-e2e.config.ts   # 33 tests, about 1.5 minutes; not part of npm test
 ```

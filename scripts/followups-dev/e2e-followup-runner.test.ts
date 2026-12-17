@@ -13,7 +13,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { assertNotProd, connect } from './db.mjs'
 import { encrypt } from '@/lib/whatsapp/encryption'
 import { productionDeps } from '@/lib/followups/deps'
-import { runFollowups } from '@/lib/followups/runner'
+import { runFollowups, type PreparedSend } from '@/lib/followups/runner'
+import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
 
 const realFetch = globalThis.fetch
 const PHONE_ID = `E2E-FU-${Date.now()}`
@@ -28,6 +29,8 @@ type Mode = 'ok' | 'reject' | 'reject_optout' | 'http500' | 'network' | 'hang'
 let metaMode: Mode = 'ok'
 const metaCalls: { to: string; text: string }[] = []
 let wamidSeq = 0
+// Lets a test play Meta's webhook at the moment Meta accepts the message (before our row exists).
+let metaHook: ((wamid: string) => Promise<void>) | null = null
 const supabaseHost = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).hostname
 const err = (status: number, code: number, message: string) =>
   new Response(JSON.stringify({ error: { message, code, type: 'OAuthException' } }), { status, headers: { 'content-type': 'application/json' } })
@@ -40,7 +43,11 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const body = JSON.parse(String(init?.body))
   metaCalls.push({ to: body.to, text: body.text?.body })
   switch (metaMode) {
-    case 'ok': return new Response(JSON.stringify({ messages: [{ id: `wamid.E2E.${++wamidSeq}.${Date.now()}` }] }), { status: 200, headers: { 'content-type': 'application/json' } })
+    case 'ok': {
+      const id = `wamid.E2E.${++wamidSeq}.${Date.now()}`
+      await metaHook?.(id)
+      return new Response(JSON.stringify({ messages: [{ id }] }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
     case 'reject': return err(400, 131047, 'Re-engagement message')
     case 'reject_optout': return err(400, 131050, 'User opted out of marketing messages')
     case 'http500': return err(500, 1, 'Internal error')
@@ -129,7 +136,7 @@ describe('follow-up runner, fake Meta, dev database', () => {
   // A failed test must not leave due jobs for the next one to send.
   beforeEach(async () => {
     await q(`update followup_jobs set status='cancelled', reason='e2e_reset' where account_id=$1 and status in ('scheduled','sending')`, [A])
-    metaMode = 'ok'; metaCalls.length = 0
+    metaMode = 'ok'; metaCalls.length = 0; metaHook = null
   })
 
   it('sends once, persists, tags, and 078/079 track delivery and quota', async () => {
@@ -356,6 +363,102 @@ describe('follow-up runner, fake Meta, dev database', () => {
       expect(await jobOf(j.job)).toMatchObject({ status: 'blocked', reason: 'recipient_not_allowed' })
       expect(metaCalls).toHaveLength(0)
       expect(await one(`select decision, reason from outbound_audit where phone_number_id=$1 and recipient=$2`, [PHONE_ID, j.phone])).toMatchObject({ decision: 'blocked', reason: 'recipient_not_allowed' })
+    })
+  })
+
+  // QA-007: Meta's delivery webhook can beat any step after the send is accepted.
+  describe('early delivery webhooks (QA-007)', () => {
+    const FREE = { type: 'free_customer_service', category: 'service', subtype: 'free_tier', model: 'CBP' }
+    const webhook = (wamid: string, status: string, failure = null) =>
+      applyMessageStatus(productionDeps().db, A, { wamid, status, failure, statusAt: null, pricing: status === 'failed' ? null : FREE })
+    const quota = () => one(`select coalesce(confirmed_free,0)::int c, coalesce(reserved,0)::int r from messaging_quota where phone_number_id=$1 and period_start = followup__period($2, now())`, [PHONE_ID, A])
+    const runWrapped = (wrap: (p: PreparedSend) => PreparedSend) => {
+      const base = productionDeps()
+      return runFollowups({ ...base, sendTimeoutMs: 20_000, prepareSend: async (j, t) => wrap(await base.prepareSend(j, t)) })
+    }
+    const settled = async (job: string) => {
+      const row = await jobOf(job)
+      return { row, rows: await q(`select status, count(*) over () n from messages where message_id=$1`, [row.message_id]),
+        events: (await q(`select event_type from followup_events where job_id=$1 and event_type in ('delivered','read','failed')`, [job])).map((e) => e.event_type),
+        parked: (await one(`select count(*)::int n from pending_message_statuses where wamid=$1`, [row.message_id])).n }
+    }
+
+    it.each([
+      ['while Meta is still answering (before the row exists)', 'send'],
+      ['after the job is linked but before the row is stored', 'persist'],
+      ['after the row is stored but before the replay', 'replay'],
+    ] as const)('delivered %s: job delivered, reservation released, counted once', async (_name, when) => {
+      const before = await quota()
+      const j = await arm(); await makeDue(j.job)
+      if (when === 'send') metaHook = (w) => webhook(w, 'delivered').then(() => {})
+      const s = await runWrapped((p) => ({
+        ...p,
+        persist: async (w) => { if (when === 'persist') await webhook(w, 'delivered'); return p.persist(w) },
+        replay: async (w) => { if (when === 'replay') await webhook(w, 'delivered'); return p.replay(w) },
+      }))
+      expect(s).toMatchObject({ sent: 1, errors: [] })
+      const r = await settled(j.job)
+      expect(r.row).toMatchObject({ status: 'delivered', quota_reserved: false })
+      expect(r.rows).toEqual([{ status: 'delivered', n: '1' }])
+      expect(r.events).toEqual(['delivered'])
+      expect(r.parked).toBe(0)
+      const after = await quota()
+      expect(after.c - before.c).toBe(1)
+      expect(after.r).toBe(before.r)
+      expect(metaCalls).toHaveLength(1)
+    })
+
+    it('the same status arriving at two points is applied once: one delivery event, one count', async () => {
+      const before = await quota()
+      const j = await arm(); await makeDue(j.job)
+      metaHook = (w) => webhook(w, 'delivered').then(() => {})
+      await runWrapped((p) => ({ ...p, replay: async (w) => { await webhook(w, 'delivered'); return p.replay(w) } }))
+      const r = await settled(j.job)
+      expect(r.row.status).toBe('delivered')
+      expect(r.events).toEqual(['delivered'])
+      expect((await quota()).c - before.c).toBe(1)
+    })
+
+    it('delivered before the row and read after: ends read, counted once', async () => {
+      const before = await quota()
+      const j = await arm(); await makeDue(j.job)
+      metaHook = (w) => webhook(w, 'delivered').then(() => {})
+      await runWrapped((p) => ({ ...p, replay: async (w) => { await p.replay(w); await webhook(w, 'read') } }))
+      const r = await settled(j.job)
+      expect(r.row).toMatchObject({ status: 'read', quota_reserved: false })
+      expect(r.rows[0].status).toBe('read')
+      expect((await quota()).c - before.c).toBe(1)
+    })
+
+    it('failed before the row exists: the job fails, the reservation is released, nothing is counted', async () => {
+      const before = await quota()
+      const j = await arm(); await makeDue(j.job)
+      metaHook = (w) => webhook(w, 'failed', { code: 131026, title: 'Undeliverable', details: null }).then(() => {})
+      await runWrapped((p) => p)
+      const r = await settled(j.job)
+      expect(r.row).toMatchObject({ status: 'failed', quota_reserved: false })
+      expect(r.rows[0].status).toBe('failed')
+      expect(r.parked).toBe(0)
+      const after = await quota()
+      expect(after.c).toBe(before.c)
+      expect(after.r).toBe(before.r)
+    })
+
+    it('a storage failure after Meta accepted: job stays sent and linked, nothing is resent; a lost reply cannot duplicate the row', async () => {
+      const j = await arm(); await makeDue(j.job)
+      const s = await runWrapped((p) => ({ ...p, persist: () => Promise.reject(new Error('db down')) }))
+      expect(s).toMatchObject({ sent: 1 })
+      expect(s.errors.join()).toContain('persist')
+      const row = await jobOf(j.job)
+      expect(row.status).toBe('sent')
+      expect((await q(`select 1 from messages where message_id=$1`, [row.message_id])).length).toBe(0)
+      await makeDue(j.job); await run(); await run()
+      expect(metaCalls).toHaveLength(1)
+
+      const k = await arm(); await makeDue(k.job)
+      await runWrapped((p) => ({ ...p, persist: async (w) => { await p.persist(w); await p.persist(w) } }))
+      const wamid = (await jobOf(k.job)).message_id
+      expect((await q(`select 1 from messages where message_id=$1`, [wamid])).length).toBe(1)
     })
   })
 
