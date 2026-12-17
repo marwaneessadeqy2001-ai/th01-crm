@@ -1,8 +1,11 @@
 # Handoff
 
-Last updated: 2026-12-17 by Claude Code (T-015 passed QA-018 dev scope; T-005 resumed, in review for QA-019).
+Last updated: 2026-12-17 by Claude Code (T-005 QA-019 fix, in review for QA-020).
 
-## T-005 resumed (latest): in review, next is QA-019
+## T-005 QA-019 fix (latest): in review, next is QA-020
+Active editor: none. QA-019 (changes_required on b46fa82) recorded in QA_REPORT.md: `blocking = true` whenever `notReached > 0` (cron skips follow-ups), and a per-minute rotation of the target list (`rotateTargets`) so slow accounts at the front cannot starve the rest; 5 new tests incl. cron orchestration. Targeted tests pass, tsc and eslint clean. Still open: reviewer's full QA-012 and QA-013 texts; live Meta check and dev RPC check (owner approval); T-015 and T-006 closure. T-008 not started. No migration, no database write, no live Meta, nothing deployed.
+
+## T-005 resumed (earlier)
 Active editor: none. QA-018 PASS (dev scope) for T-015; it stays `review` until the reviewer's full QA-013 report is attached (also needed for T-006). T-005 resumed by owner approval; QA-012 supplemental findings (4) recorded in QA_REPORT.md with the fix summary: exact period coverage (no lag assumption, future/incomplete rejected), unresolved accounts (no config, ambiguous, incomplete, unreadable token) are failures with account-wide evidence clearing and block if that fails, complete keyset pagination (empty-page stop, read error or >100 pages fails closed), time budget with reported not_reached. Concurrency reviewed: safe in the conservative direction, no migration. Reconciliation still off by default (`FOLLOWUP_RECONCILE_ENABLED` unset). Targeted tests 177 pass, tsc and eslint clean. **Exact next action:** independent review QA-019; the original QA-012 finding text still needs attaching; live Meta read-only check (exact period end is the main unknown) and a dev RPC check stay separate owner-approved steps. T-008 not started. No migration, no database write, no live Meta, nothing deployed.
 
 ## T-015 QA-017 fixes (earlier, passed QA-018)

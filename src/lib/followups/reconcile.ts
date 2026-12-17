@@ -297,6 +297,17 @@ async function attempt(t: ReconcileTarget, deps: ReconcileDeps, now: Date, win: 
   return { status: 'applied', freeServiceVolume: verified.freeServiceVolume }
 }
 
+/**
+ * Where the pass starts changes every minute, so a few slow or failing accounts at the front cannot
+ * use up the budget on every run and starve the rest. Stateless and deterministic for a given clock;
+ * a pure rotation, so no target is added, dropped or repeated.
+ */
+export function rotateTargets<T>(targets: T[], nowMs: number): T[] {
+  if (targets.length < 2) return targets
+  const offset = Math.floor(nowMs / 60_000) % targets.length
+  return [...targets.slice(offset), ...targets.slice(0, offset)]
+}
+
 /** One pass over every target; one target's failure never affects another. Errors are never thrown. */
 export async function runReconciliation(deps: ReconcileDeps): Promise<ReconcileSummary> {
   const summary: ReconcileSummary = { applied: 0, skipped: 0, failed: 0, blocking: false, notReached: 0, unresolved: 0, results: [] }
@@ -322,7 +333,7 @@ export async function runReconciliation(deps: ReconcileDeps): Promise<ReconcileS
     summary.results.push({ accountId: u.accountId, phoneNumberId: '', outcome: { status: 'failed', reason: u.reason, invalidated } })
   }
   const started = deps.now().getTime()
-  for (const t of listing.targets) {
+  for (const t of rotateTargets(listing.targets, started)) {
     if (deps.budgetMs !== undefined && deps.now().getTime() - started >= deps.budgetMs) {
       summary.skipped++
       summary.notReached++
@@ -339,5 +350,8 @@ export async function runReconciliation(deps: ReconcileDeps): Promise<ReconcileS
     if (outcome.status === 'failed' && !outcome.invalidated) summary.blocking = true
     summary.results.push({ accountId: t.accountId, phoneNumberId: t.phoneNumberId, outcome })
   }
+  // An account the pass did not get to keeps whatever evidence it had, which 078 would still accept for
+  // up to 36 h: coverage is incomplete, so nothing may be trusted this tick (follow-ups are skipped).
+  if (summary.notReached > 0) summary.blocking = true
   return summary
 }

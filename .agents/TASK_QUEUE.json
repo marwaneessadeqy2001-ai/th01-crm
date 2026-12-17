@@ -331,16 +331,17 @@
         "test",
         "dev DB check"
       ],
-      "review_status": "awaiting_independent_qa (QA-019)",
+      "review_status": "awaiting_independent_qa (QA-020)",
       "owner_approval_required": true,
       "order": 5,
       "results": {
         "unit_tests": "61 mocked tests (reconcile.test.ts); typecheck and lint clean",
         "not_run": "real Graph responses, real database, full suite",
         "live_verification": "see PROJECT_STATUS.md T-005",
-        "qa012_supplemental_fix": "exact coverage, no lag assumption; unresolved accounts blocked/cleared; keyset pagination complete; reconcile 67 + reconcile-deps 8 tests; 177 targeted pass; tsc, eslint clean"
+        "qa012_supplemental_fix": "exact coverage, no lag assumption; unresolved accounts blocked/cleared; keyset pagination complete; reconcile 67 + reconcile-deps 8 tests; 177 targeted pass; tsc, eslint clean",
+        "qa019_fix": "blocking when notReached > 0; rotation against starvation; 5 new cron-orchestration/rotation tests; tsc, eslint clean"
       },
-      "blocker": "Independent QA (QA-019). Original QA-012 finding text still to be attached. Live Meta verification and dev RPC check remain separate owner-approved steps.",
+      "blocker": "Independent QA (QA-020). Original QA-012 finding text still to be attached. Live Meta check and dev RPC check remain separate owner-approved steps.",
       "review_history": [
         {
           "qa": "QA-011",

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  FIRST_TIER_PERIOD, monthWindow, reconcileTarget, runReconciliation, verifyAnalytics,
+  FIRST_TIER_PERIOD, monthWindow, rotateTargets, reconcileTarget, runReconciliation, verifyAnalytics,
   type QuotaState, type ReconcileDeps, type ReconcileSummary, type ReconcileTarget, type TargetListing,
 } from './reconcile'
 import { runCronPasses } from './cron-pass'
@@ -365,6 +365,7 @@ describe('QA-012 #3: eligible accounts are never silently omitted', () => {
     deps.readQuota = async () => null
     const s = await runReconciliation(deps)
     expect(s.notReached).toBeGreaterThan(0)
+    expect(s.blocking).toBe(true) // QA-019: unreached accounts keep old evidence, so follow-ups must not run
     expect(s.results.filter((r) => r.outcome.status === 'skipped' && (r.outcome as { reason: string }).reason === 'not_reached')).toHaveLength(s.notReached)
     expect(s.results).toHaveLength(3)
   })
@@ -383,5 +384,71 @@ describe('reconciliation stays disabled by default', () => {
     } finally {
       if (prev === undefined) delete process.env.FOLLOWUP_RECONCILE_ENABLED; else process.env.FOLLOWUP_RECONCILE_ENABLED = prev
     }
+  })
+})
+
+describe('QA-019: an unfinished pass blocks follow-ups, and cannot starve the same accounts', () => {
+  const mk = (n: number) => Array.from({ length: n }, (_, i): ReconcileTarget => ({ ...T, accountId: 'acc-' + i, phoneNumberId: 'p' + i }))
+
+  /** A pass whose budget is spent by slow accounts. `clock` advances 400 ms per Graph call. */
+  function slowPass(targets: ReconcileTarget[], now = NOW.getTime()) {
+    let clock = now
+    const { deps } = setup([page([pt()])])
+    deps.now = () => new Date(clock)
+    deps.budgetMs = 1000
+    deps.listTargets = async () => list(...targets)
+    deps.readQuota = async () => null
+    const reached: string[] = []
+    deps.fetchPage = async (t) => { reached.push(t.accountId); clock += 400; return page([pt()]) }
+    return { deps, reached }
+  }
+
+  it('blocking is true whenever notReached > 0, even when nothing else failed', async () => {
+    const { deps } = slowPass(mk(6))
+    const s = await runReconciliation(deps)
+    expect(s.notReached).toBeGreaterThan(0)
+    expect(s.failed).toBe(0)
+    expect(s.blocking).toBe(true)
+  })
+
+  it('cron orchestration: follow-ups do not run after an unfinished reconciliation', async () => {
+    const { deps } = slowPass(mk(6))
+    const followups = vi.fn(async () => ({ sent: 1 }))
+    const r = await runCronPasses({ reconcile: () => runReconciliation(deps), followups })
+    expect(r.followups).toEqual({ skipped: 'quota_reconciliation_unsafe' })
+    expect(followups).not.toHaveBeenCalled()
+    expect((r.reconciliation as ReconcileSummary).notReached).toBeGreaterThan(0)
+  })
+
+  it('cron orchestration: a complete pass within budget lets follow-ups run', async () => {
+    const { deps } = slowPass(mk(2)) // 2 x 400 ms < 1000 ms
+    const followups = vi.fn(async () => ({ sent: 1 }))
+    const r = await runCronPasses({ reconcile: () => runReconciliation(deps), followups })
+    expect((r.reconciliation as ReconcileSummary).notReached).toBe(0)
+    expect(followups).toHaveBeenCalledTimes(1)
+    expect(r.followups).toEqual({ sent: 1 })
+  })
+
+  it('rotation is a pure permutation: nothing added, dropped or repeated', () => {
+    const ts = mk(7)
+    for (let m = 0; m < 20; m++) {
+      const r = rotateTargets(ts, m * 60_000)
+      expect([...r].sort((a, b) => a.accountId.localeCompare(b.accountId))).toEqual(ts)
+    }
+    expect(rotateTargets([], 5)).toEqual([])
+  })
+
+  it('repeated runs reach every account first in turn: slow accounts at the front cannot starve the rest', async () => {
+    const ts = mk(6)
+    const reachedEver = new Set<string>()
+    const firstOf = new Set<string>()
+    for (let minute = 0; minute < 6; minute++) {
+      const { deps, reached } = slowPass(ts, Date.UTC(2026, 10, 10, 12, minute, 0))
+      await runReconciliation(deps)
+      firstOf.add(reached[0])
+      reached.forEach((a) => reachedEver.add(a))
+    }
+    expect(firstOf.size).toBe(6) // every account led a run once
+    expect(reachedEver.size).toBe(6)
   })
 })
