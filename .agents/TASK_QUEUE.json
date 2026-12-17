@@ -222,8 +222,8 @@
       "title": "Phase 5.3: follow-up runner",
       "description": "One extra pass in the automations cron: followup_settle, followup_claim_due, then per job followup_begin_send, send via the existing outbound guard (origin automation), followup_record_result. Fake-Meta E2E on dev.",
       "priority": "high",
-      "status": "pending",
-      "assigned_agent": null,
+      "status": "review",
+      "assigned_agent": "claude-code",
       "suggested_agent": "claude-code",
       "depends_on": [
         "T-003"
@@ -238,7 +238,11 @@
         "automations cron code",
         "follow-up runner module",
         "tests",
-        "scripts/followups-dev/**"
+        "scripts/followups-dev/**",
+        "src/lib/followups/**",
+        "src/app/api/automations/cron/route.ts",
+        "vitest.followups-e2e.config.ts",
+        "NEXT_TASK.md, PROJECT_STATUS.md, .agents/**"
       ],
       "related_commits": [],
       "required_tests": [
@@ -247,9 +251,32 @@
         "test",
         "fake-Meta E2E on dev"
       ],
-      "review_status": "not_started",
+      "review_status": "awaiting_independent_qa",
       "owner_approval_required": true,
-      "order": 4
+      "order": 4,
+      "owner_approved": "2026-12-17",
+      "results": {
+        "typecheck": "pass",
+        "lint": "changed files clean (repo: known custom-worker.ts error)",
+        "unit_tests": "29 new; suite 2196 pass + 1 known failure (T-014)",
+        "e2e": "fake-Meta E2E on dev: 26/26, three consecutive runs; dev verified clean afterwards",
+        "not_tested": [
+          "real Meta",
+          "handset",
+          "production",
+          "cron on the VPS"
+        ]
+      },
+      "non_blocking_limitations": [
+        "set_order_stage action is not executed by the runner (counted and logged)",
+        "a hung Meta request is abandoned, not cancelled: the message may still go out; recorded as unknown_outcome",
+        "a failure before begin_send leaves the claim; settle() requeues it after 10 minutes",
+        "no UI; the runner claims for every account in one pass"
+      ],
+      "required_changes": [
+        "Independent QA (QA-007)"
+      ],
+      "blocker": "Independent QA."
     },
     {
       "id": "T-005",

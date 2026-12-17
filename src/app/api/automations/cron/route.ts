@@ -8,6 +8,8 @@ import {
   resumePendingExecution,
 } from '@/lib/automations/engine'
 import type { AutomationContext } from '@/lib/automations/engine'
+import { productionDeps } from '@/lib/followups/deps'
+import { runFollowups } from '@/lib/followups/runner'
 
 /**
  * Drain due `automation_pending_executions` rows. Meant to be hit
@@ -41,6 +43,12 @@ export async function GET(request: Request) {
   const expired = await expireAwaitingReplies()
   const requeued = await requeueStalledExecutions()
 
+  // Smart follow-ups (migrations 078/079): one extra pass. Inert until an account turns
+  // follow-ups on, and a failure here must never stop the drain below.
+  const followups = await runFollowups(productionDeps()).catch((err: unknown) => ({
+    error: err instanceof Error ? err.message : String(err),
+  }))
+
   const admin = supabaseAdmin()
   const { data: due, error } = await admin
     .from('automation_pending_executions')
@@ -51,7 +59,7 @@ export async function GET(request: Request) {
     .limit(50)
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  if (!due || due.length === 0) return NextResponse.json({ processed: 0, expired, requeued })
+  if (!due || due.length === 0) return NextResponse.json({ processed: 0, expired, requeued, followups })
 
   let processed = 0
   for (const row of due) {
@@ -75,5 +83,5 @@ export async function GET(request: Request) {
     processed++
   }
 
-  return NextResponse.json({ processed, expired, requeued })
+  return NextResponse.json({ processed, expired, requeued, followups })
 }

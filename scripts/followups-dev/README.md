@@ -31,3 +31,11 @@ The dry run covers late, duplicate and legacy rows, the month boundary, missing 
 phone, account mismatch, an unexpected error with manual retry, and kept 078 side effects.
 Concurrency covers duplicate writers, pricing racing a status change, parallel messages and a
 locked counter row.
+
+## Follow-up runner E2E (T-004)
+
+DEV only, fake Meta, no real message possible (`fetch` is replaced: only the dev database and the fixture's fake Graph endpoint are reachable). It creates one disposable account and deletes it, and fails if anything is left or another account changed. It refuses to start if dev already has live follow-up jobs, or if the Supabase URL is the production one.
+
+```
+npx vitest run --config vitest.followups-e2e.config.ts   # 26 tests, about 1 minute; not part of npm test
+```
