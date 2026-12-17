@@ -1,8 +1,11 @@
 # Handoff
 
-Last updated: 2026-12-17 by Claude Code (QA-014 fixes for T-007, in review for QA-015).
+Last updated: 2026-12-17 by Claude Code (QA-015 fixes for T-007, in review for QA-016).
 
-## T-007 QA-014 fixes (latest): in review, next is QA-015
+## T-007 QA-015 fixes (latest): in review, next is QA-016
+Active editor: none. QA-015 (changes_required on 99b5562) recorded in QA_REPORT.md with the fix summary: settings writes now come from `settingsWrite` (save omits `enabled` and the safety fields; enable upserts enabled=true; disable updates only enabled), and the quota month is picked at render time from a ticking clock with reload on focus/visibility. 12 new tests. Checks: tsc, eslint clean; npm test 2334 pass, 2 fail (T-014; ai/usage load-dependent, passes alone). Not tested: component timers/listeners, real Supabase, two-browser manual check. Exact next action: independent review QA-016. No migration, no database write, nothing deployed.
+
+## T-007 QA-014 fixes (earlier)
 Active editor: none. QA-014 (changes_required on 8539266) recorded in QA_REPORT.md with the fix summary: opt-out defaults and comma editing, boolean RPC results (false = stale, never success, refresh), settings activation validated (disable saves stored settings only; plain save never changes enabled), current-month quota only. Logic lives in `src/lib/followups/ui-model.ts` (22 new tests); components call it. Checks: tsc, eslint clean; npm test 2326 pass, 1 known fail (T-014). Not tested: component-level wiring, browser re-check of settings. Exact next action: independent review QA-015. No migration, no database write, nothing deployed.
 
 ## T-007 in review (earlier, superseded by the section above)

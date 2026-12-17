@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { parseKeywords, planSettingsSave, validateSettings, type SettingsIssue } from '@/lib/followups/ui-model'
+import { parseKeywords, planSettingsSave, validateSettings, type SettingsIntent, type SettingsIssue } from '@/lib/followups/ui-model'
 import type { FollowupSettings } from './types'
 
 const hhmm = (v: string | null) => (v ? v.slice(0, 5) : '')
@@ -23,7 +23,7 @@ export function SettingsPanel({
   value: FollowupSettings
   canEdit: boolean
   saving: boolean
-  onSave: (next: FollowupSettings) => void
+  onSave: (next: FollowupSettings, intent: SettingsIntent) => void
 }) {
   const t = useTranslations('Followups.settings')
   const [draft, setDraft] = useState(value)
@@ -40,7 +40,7 @@ export function SettingsPanel({
     if (!on) {
       // Turning off never needs a confirmation and saves only the stored settings with enabled=false.
       const plan = planSettingsSave(value, draft, 'disable')
-      if (plan.ok) onSave(plan.next)
+      if (plan.ok) onSave(plan.next, 'disable')
       return
     }
     const plan = planSettingsSave(value, draft, 'enable')
@@ -140,7 +140,7 @@ export function SettingsPanel({
 
       {canEdit && (
         <div className="flex flex-wrap items-center gap-3">
-          <Button disabled={!dirty || invalid.length > 0 || saving} onClick={() => { const plan = planSettingsSave(value, draft, 'save'); if (plan.ok) onSave(plan.next) }}>
+          <Button disabled={!dirty || invalid.length > 0 || saving} onClick={() => { const plan = planSettingsSave(value, draft, 'save'); if (plan.ok) onSave(plan.next, 'save') }}>
             {saving && <Loader2 className="animate-spin" aria-hidden />}
             {t('save')}
           </Button>
@@ -165,7 +165,7 @@ export function SettingsPanel({
             <Button onClick={() => {
               setConfirming(false)
               const plan = planSettingsSave(value, draft, 'enable')
-              if (plan.ok) onSave(plan.next)
+              if (plan.ok) onSave(plan.next, 'enable')
               else setBlocked(plan.issues)
             }}>{t('confirmEnable')}</Button>
           </DialogFooter>

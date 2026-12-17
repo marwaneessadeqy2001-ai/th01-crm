@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { AlertTriangle, Power, PowerOff } from 'lucide-react'
 
-import { emptyDraft, rowToDraft, type RuleDraft } from '@/lib/followups/ui-model'
+import { emptyDraft, rowToDraft, type RuleDraft, type SettingsIntent } from '@/lib/followups/ui-model'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -28,7 +28,7 @@ export interface FollowupsViewProps {
   saving: boolean
   busyId: string | null
   initialTab?: string
-  onSaveSettings: (s: FollowupSettings) => void
+  onSaveSettings: (s: FollowupSettings, intent: SettingsIntent) => void
   /** Resolves true when saved; the editor stays open (draft kept) otherwise. */
   onSaveRule: (draft: RuleDraft, id: string | null) => Promise<boolean>
   onToggleRule: (r: FollowupRule, on: boolean) => void

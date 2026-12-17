@@ -1,13 +1,13 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Loader2, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/hooks/use-auth'
-import { BASE_SETTINGS, draftToRow, hasExampleMarker, rowToDraft, rpcOutcome, selectCurrentQuota, validateSettings, type RuleDraft } from '@/lib/followups/ui-model'
+import { BASE_SETTINGS, draftToRow, hasExampleMarker, rowToDraft, rpcOutcome, selectCurrentQuota, settingsWrite, validateSettings, type RuleDraft, type SettingsIntent } from '@/lib/followups/ui-model'
 import { Button } from '@/components/ui/button'
 import { FollowupsView } from './followups-view'
 import type { FollowupJob, FollowupRule, FollowupSettings, FollowupTask, Option, QuotaRecord } from './types'
@@ -23,7 +23,7 @@ interface Data {
   rules: FollowupRule[]
   jobs: FollowupJob[]
   tasks: FollowupTask[]
-  quota: QuotaRecord[]
+  quotaRows: QuotaRecord[] // recent periods as loaded; the current month is picked at render time
   products: Option[]
   tags: Option[]
 }
@@ -36,12 +36,15 @@ export function FollowupsPage() {
   const [failed, setFailed] = useState(false)
   const [saving, setSaving] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [now, setNow] = useState(() => new Date())
+  const lastLoad = useRef(0)
 
   const load = useCallback(async () => {
     if (!accountId) return
     const db = createClient()
     const period = new Date()
     period.setUTCDate(1)
+    lastLoad.current = Date.now()
     const res = await Promise.all([
       db.from('followup_settings').select(SETTINGS_COLUMNS).eq('account_id', accountId).maybeSingle(),
       db.from('followup_rules').select('*').eq('account_id', accountId).order('created_at'),
@@ -62,8 +65,7 @@ export function FollowupsPage() {
       rules: (rules.data ?? []) as unknown as FollowupRule[],
       jobs: (jobs.data ?? []) as unknown as FollowupJob[],
       tasks: (tasks.data ?? []) as unknown as FollowupTask[],
-      // Current month in the account time zone only; no row means "no evidence", never last month's.
-      quota: selectCurrentQuota((quota.data ?? []) as unknown as QuotaRecord[], new Date(), merged.timezone),
+      quotaRows: (quota.data ?? []) as unknown as QuotaRecord[],
       products: (products.data ?? []) as Option[],
       tags: (tags.data ?? []) as Option[],
     })
@@ -72,6 +74,25 @@ export function FollowupsPage() {
 
   useEffect(() => {
     void Promise.resolve().then(load)
+  }, [load])
+
+  // An open page must not keep showing last month's evidence as current, and must not act on stale
+  // data after a long time in the background: re-evaluate the clock regularly and reload on focus.
+  useEffect(() => {
+    const tick = () => setNow(new Date())
+    const refresh = () => {
+      if (document.visibilityState === 'hidden') return
+      tick()
+      if (Date.now() - lastLoad.current > 5_000) void load()
+    }
+    const timer = window.setInterval(tick, 30_000)
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('focus', refresh)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('focus', refresh)
+    }
   }, [load])
 
   const run = useCallback(async (fn: () => PromiseLike<{ data?: unknown; error: { message: string } | null }>, ok?: string, boolResult = false): Promise<boolean> => {
@@ -94,11 +115,14 @@ export function FollowupsPage() {
   const handlers = useMemo(() => {
     const db = createClient()
     return {
-      async onSaveSettings(s: FollowupSettings) {
-        // Only an explicit action reaches here: nothing activates follow-ups on its own.
-        if (s.enabled && validateSettings(s).length) { toast.error(t('errors.saveFailed')); return }
+      async onSaveSettings(s: FollowupSettings, intent: SettingsIntent) {
+        // Only an explicit enable writes enabled=true; a plain save never writes it, a disable writes only it.
+        if (!accountId || (intent !== 'disable' && validateSettings(s).length)) { toast.error(t('errors.saveFailed')); return }
+        const w = settingsWrite(intent, s, accountId)
         setSaving(true)
-        await run(() => db.from('followup_settings').upsert({ ...s, account_id: accountId }, { onConflict: 'account_id' }), t('saved'))
+        await run(() => w.op === 'update'
+          ? db.from('followup_settings').update(w.payload).eq('account_id', accountId)
+          : db.from('followup_settings').upsert(w.payload, { onConflict: 'account_id' }), t('saved'))
         setSaving(false)
       },
       async onSaveRule(draft: RuleDraft, id: string | null) {
@@ -156,12 +180,17 @@ export function FollowupsPage() {
     )
   }
 
+  // Current month in the account time zone only; no row means "no evidence", never last month's.
+  const quota = selectCurrentQuota(data.quotaRows, now, data.settings.timezone)
+  const { quotaRows: _quotaRows, ...view } = data
+  void _quotaRows
   return (
     <FollowupsView
-      {...data}
+      {...view}
+      quota={quota}
       canEdit={canEditSettings}
       canAct={canSendMessages}
-      now={new Date()}
+      now={now}
       saving={saving}
       busyId={busyId}
       {...handlers}

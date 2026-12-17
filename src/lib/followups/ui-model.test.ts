@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
-  BASE_SETTINGS, DEFAULT_OPTOUT_KEYWORDS, currentQuotaPeriod, parseKeywords, planSettingsSave, rpcOutcome, selectCurrentQuota, validateSettings,
+  BASE_SETTINGS, DEFAULT_OPTOUT_KEYWORDS, EDITABLE_SETTING_KEYS, settingsWrite, currentQuotaPeriod, parseKeywords, planSettingsSave, rpcOutcome, selectCurrentQuota, validateSettings,
   draftToRow, emptyDraft, hasExampleMarker, joinDelay, previewText, quotaState, reasonKey, rowToDraft,
   splitDelay, statusTone, unknownVariables, validateRule, type RuleDraft,
 } from './ui-model'
@@ -199,5 +199,70 @@ describe('QA-014 #4 current quota period', () => {
   it('an unusable zone yields no rows rather than a guess', () => {
     expect(currentQuotaPeriod(new Date(), 'Nope/Zone')).toBeNull()
     expect(selectCurrentQuota(rows, new Date('2026-12-17T10:00:00Z'), 'Nope/Zone')).toEqual([])
+  })
+})
+
+describe('QA-015 #1 stale-tab reactivation (persistence payloads)', () => {
+  const ACC = 'acc-1'
+  type Row = Record<string, unknown>
+  // Column-level semantics of the two Supabase calls the page makes: upsert (ON CONFLICT DO UPDATE of the
+  // payload columns only, a new row takes column defaults) and update (payload columns of the row).
+  const apply = (row: Row | null, w: ReturnType<typeof settingsWrite>): Row | null => {
+    if (w.op === 'update') return row ? { ...row, ...w.payload } : row
+    return row ? { ...row, ...w.payload } : { ...BASE_SETTINGS, ...w.payload }
+  }
+
+  it('Tab A (loaded enabled=true) saves an unrelated setting after Tab B disabled: stays disabled', () => {
+    let db: Row | null = { ...BASE_SETTINGS, account_id: ACC, enabled: true }
+    const tabA = { ...(db as typeof BASE_SETTINGS), enabled: true }            // stale copy
+    db = apply(db, settingsWrite('disable', tabA, ACC))                          // Tab B turns off
+    const draftA = { ...tabA, min_gap_minutes: 90 }
+    const plan = planSettingsSave(tabA, draftA, 'save')
+    expect(plan.ok).toBe(true)
+    if (plan.ok) db = apply(db, settingsWrite('save', plan.next, ACC))
+    expect(db).toMatchObject({ enabled: false, min_gap_minutes: 90 })
+  })
+  it('an ordinary save payload has no enabled key and none of the reconciliation safety fields', () => {
+    const w = settingsWrite('save', { ...BASE_SETTINGS, enabled: true }, ACC)
+    expect(w.op).toBe('upsert')
+    expect(Object.keys(w.payload).sort()).toEqual(['account_id', ...EDITABLE_SETTING_KEYS].sort())
+    expect(w.payload).not.toHaveProperty('enabled')
+    expect(w.payload).not.toHaveProperty('quota_requires_reconciliation')
+    expect(w.payload).not.toHaveProperty('quota_max_reconcile_age_hours')
+  })
+  it('disable writes exactly { enabled: false } as an update, whatever the draft holds', () => {
+    const w = settingsWrite('disable', { ...BASE_SETTINGS, enabled: true, window_cutoff_minutes: 5000 }, ACC)
+    expect(w).toEqual({ op: 'update', payload: { enabled: false } })
+  })
+  it('only an explicit enable writes enabled=true', () => {
+    expect(settingsWrite('enable', BASE_SETTINGS, ACC).payload).toMatchObject({ enabled: true, account_id: ACC })
+  })
+  it('first-row creation by a plain save leaves follow-ups off; enable on no row creates it on', () => {
+    expect(apply(null, settingsWrite('save', { ...BASE_SETTINGS, enabled: true }, ACC))).toMatchObject({ enabled: false })
+    expect(apply(null, settingsWrite('enable', BASE_SETTINGS, ACC))).toMatchObject({ enabled: true })
+    expect(apply(null, settingsWrite('disable', BASE_SETTINGS, ACC))).toBeNull() // nothing to turn off, nothing created
+  })
+  it('a save does not overwrite safety fields changed elsewhere', () => {
+    let db: Row | null = { ...BASE_SETTINGS, quota_max_reconcile_age_hours: 12 }
+    db = apply(db, settingsWrite('save', { ...BASE_SETTINGS }, ACC))
+    expect(db).toMatchObject({ quota_max_reconcile_age_hours: 12 })
+  })
+})
+
+describe('QA-015 #2 month rollover on an open page', () => {
+  const rows = [{ period_start: '2026-12-01', id: 'dec', free_limit: 1000, confirmed_free: 0, reserved: 0, meta_reported_free: 10, reconciled_at: '2026-12-31T23:00:00Z' }]
+  it('the same loaded rows stop counting as current once the clock crosses the month boundary', () => {
+    expect(selectCurrentQuota(rows, new Date('2026-12-31T23:59:00Z'), 'UTC').map((r) => r.id)).toEqual(['dec'])
+    expect(selectCurrentQuota(rows, new Date('2027-01-01T00:00:30Z'), 'UTC')).toEqual([])
+  })
+  it('the boundary follows the account time zone, not the browser or UTC', () => {
+    const tz = 'Asia/Tokyo' // UTC+9, no DST: 15:30Z on 31 Dec is already 1 Jan
+    expect(selectCurrentQuota(rows, new Date('2026-12-31T14:30:00Z'), tz).map((r) => r.id)).toEqual(['dec'])
+    expect(selectCurrentQuota(rows, new Date('2026-12-31T15:30:00Z'), tz)).toEqual([])
+  })
+  it('after rollover with no new row the quota state is uncertain, never last month as valid', () => {
+    const shown = selectCurrentQuota(rows, new Date('2027-01-01T00:10:00Z'), 'UTC')
+    const st = quotaState(shown[0] ?? null, { quota_requires_reconciliation: true, quota_max_reconcile_age_hours: 36, quota_safety_margin: 50 }, new Date('2027-01-01T00:10:00Z'))
+    expect(st.state).toBe('uncertain')
   })
 })

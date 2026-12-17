@@ -288,6 +288,33 @@ export function planSettingsSave<T extends SettingsFields>(stored: T, draft: T, 
   return { ok: true, next: { ...draft, enabled: intent === 'enable' ? true : stored.enabled } }
 }
 
+/** Columns a person edits on the settings screen. The reconciliation safety fields are never written from the UI. */
+export const EDITABLE_SETTING_KEYS = [
+  'window_cutoff_minutes', 'max_followups_per_order', 'min_gap_minutes', 'quiet_start', 'quiet_end',
+  'timezone', 'quota_safety_margin', 'optout_keywords',
+] as const
+
+export type SettingsIntent = 'save' | 'enable' | 'disable'
+
+export type SettingsWrite =
+  | { op: 'upsert'; payload: Record<string, unknown> }
+  | { op: 'update'; payload: { enabled: false } }
+
+/**
+ * The exact database write for an intent. `enabled` is part of a payload ONLY for an explicit enable,
+ * so a stale tab saving an unrelated setting can never turn follow-ups back on:
+ * - save: upsert of the editable fields WITHOUT `enabled` (a first row gets the column default, false);
+ * - enable: upsert of the editable fields plus enabled=true (also creates a first row);
+ * - disable: update of `enabled` alone.
+ */
+export function settingsWrite(intent: SettingsIntent, next: SettingsFields, accountId: string): SettingsWrite {
+  if (intent === 'disable') return { op: 'update', payload: { enabled: false } }
+  const payload: Record<string, unknown> = { account_id: accountId }
+  for (const k of EDITABLE_SETTING_KEYS) payload[k] = next[k]
+  if (intent === 'enable') payload.enabled = true
+  return { op: 'upsert', payload }
+}
+
 // ---- action results ---------------------------------------------------------------------
 
 /**
